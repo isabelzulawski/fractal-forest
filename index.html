@@ -34,32 +34,34 @@ small,.note{color:var(--dim);font-size:13px}
 h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 #intro .btns{position:fixed;left:16px;right:16px;top:var(--by,70%);transition:opacity .4s}
 #intro.leaving .btns{opacity:0}
-/* Pixel buttons. --p is one pixel block: the border is one block thick and every corner is a two-block
-   staircase (clip-path). The button itself is the border colour; ::before is the fill, inset one block and
-   cut with the same staircase. Text is set in the title font (Hanken Grotesk). */
-.px{--p:4px;--s:polygon(calc(2*var(--p)) 0,calc(100% - 2*var(--p)) 0,calc(100% - 2*var(--p)) var(--p),calc(100% - var(--p)) var(--p),
+/* Pixel buttons. --p is the corner step: every corner is a two-step staircase (clip-path). --b is the border,
+   a 1 px hairline like a single branch stroke. The button itself is the border colour; ::before is the fill,
+   inset by --b and cut with the same staircase. Text is set in the diagnostics font (Andale Mono). */
+:root{--mono:"Andale Mono","SF Mono",Menlo,Consolas,ui-monospace,monospace}
+.px{--p:4px;--b:1px;--s:polygon(calc(2*var(--p)) 0,calc(100% - 2*var(--p)) 0,calc(100% - 2*var(--p)) var(--p),calc(100% - var(--p)) var(--p),
     calc(100% - var(--p)) calc(2*var(--p)),100% calc(2*var(--p)),100% calc(100% - 2*var(--p)),calc(100% - var(--p)) calc(100% - 2*var(--p)),
     calc(100% - var(--p)) calc(100% - var(--p)),calc(100% - 2*var(--p)) calc(100% - var(--p)),calc(100% - 2*var(--p)) 100%,
     calc(2*var(--p)) 100%,calc(2*var(--p)) calc(100% - var(--p)),var(--p) calc(100% - var(--p)),var(--p) calc(100% - 2*var(--p)),
     0 calc(100% - 2*var(--p)),0 calc(2*var(--p)),var(--p) calc(2*var(--p)),var(--p) var(--p),calc(2*var(--p)) var(--p));
-  --fill:#fff;--ink:#000;position:relative;isolation:isolate;font-family:"Hanken Grotesk",system-ui,sans-serif;font-weight:400;font-size:16px;
+  --fill:#fff;--ink:#000;position:relative;isolation:isolate;font-family:var(--mono);font-weight:400;font-size:15px;
   line-height:1;letter-spacing:0;border:0;border-radius:0;background:#fff;color:var(--ink);clip-path:var(--s);
-  padding:calc(3*var(--p)) calc(5*var(--p));min-height:44px;cursor:pointer}
-.px::before{content:"";position:absolute;inset:var(--p);background:var(--fill);clip-path:var(--s);z-index:-1}
+  padding:13px 20px;min-height:44px;cursor:pointer}
+.px::before{content:"";position:absolute;inset:var(--b);background:var(--fill);clip-path:var(--s);z-index:-1}
 .px.ghost{--fill:#000;--ink:#fff;background:#fff}
 .px:hover,.px:focus-visible{--fill:#000;--ink:#fff;outline:0}
 .px.ghost:hover,.px.ghost:focus-visible{--fill:#fff;--ink:#000}
 #intro .btns{gap:20px}
-#intro .px{--p:6px;font-size:20px;font-weight:300;letter-spacing:.01em}
+#intro .px{--p:4px;font-size:17px;padding:15px 24px}
 #keys{position:fixed;right:12px;bottom:12px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;opacity:0;transition:opacity .4s}
 #keys.show,#keys:hover,#keys:focus-within{opacity:1}
 body.idle{cursor:none}
-#keys .px{--p:4px;font-size:15px;padding:10px 14px;min-height:40px}
-#hud{font-size:15px;border:4px solid #fff;border-radius:0;background:#000;color:#fff}
+#keys .px{--p:3px;font-size:13px;padding:10px 14px;min-height:40px}
+#hud{font-family:var(--mono);font-size:13px;border:1px solid #fff;border-radius:0;background:#000;color:#fff}
 #hud input{accent-color:#fff}
 #meter{border-radius:0;height:8px;background:#222}
-#msg{color:#fff}
-#bar{height:8px;width:240px}
+#msg{color:#fff;font-family:var(--mono);font-size:15px}
+#bar{height:1px;width:240px}
+#meter{height:1px}
 #meter{position:fixed;left:12px;bottom:12px;width:120px;height:4px;background:#222;border-radius:2px;overflow:hidden}
 #meter i{display:block;height:100%;width:0;background:#fff}
 @media (prefers-reduced-motion:reduce){#msg{transition:none}}
