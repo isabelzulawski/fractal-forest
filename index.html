@@ -34,21 +34,32 @@ small,.note{color:var(--dim);font-size:13px}
 h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 #intro .btns{position:fixed;left:16px;right:16px;top:var(--by,70%);transition:opacity .4s}
 #intro.leaving .btns{opacity:0}
-/* pixel buttons: bitmap font, 3 px pixel border, corners notched one pixel-block in (clip-path) */
-#intro .btns{gap:16px}
-#intro button{--p:3px;font-family:"Silkscreen",ui-monospace,monospace;font-size:15px;letter-spacing:.04em;
-  border:0;border-radius:0;padding:12px 20px;min-height:48px;background:#fff;color:#000;
-  box-shadow:inset 0 0 0 var(--p) #fff;-webkit-font-smoothing:none;
-  clip-path:polygon(var(--p) 0,calc(100% - var(--p)) 0,calc(100% - var(--p)) var(--p),100% var(--p),100% calc(100% - var(--p)),
-    calc(100% - var(--p)) calc(100% - var(--p)),calc(100% - var(--p)) 100%,var(--p) 100%,var(--p) calc(100% - var(--p)),
-    0 calc(100% - var(--p)),0 var(--p),var(--p) var(--p))}
-#intro button.ghost{background:#000;color:#fff}
-#intro button:hover,#intro button:focus-visible{background:#000;color:#fff;outline:0}
-#intro button.ghost:hover,#intro button.ghost:focus-visible{background:#fff;color:#000}
-#keys{position:fixed;right:12px;bottom:10px;font-size:13px;color:#666;text-align:right;opacity:0;transition:opacity .4s}
+/* Pixel buttons. --p is one pixel block: the border is one block thick and every corner is a two-block
+   staircase (clip-path). The button itself is the border colour; ::before is the fill, inset one block and
+   cut with the same staircase. Silkscreen sits on an 8-unit grid, so 16 / 24 px give crisp 2 / 3 px pixels. */
+.px{--p:4px;--s:polygon(calc(2*var(--p)) 0,calc(100% - 2*var(--p)) 0,calc(100% - 2*var(--p)) var(--p),calc(100% - var(--p)) var(--p),
+    calc(100% - var(--p)) calc(2*var(--p)),100% calc(2*var(--p)),100% calc(100% - 2*var(--p)),calc(100% - var(--p)) calc(100% - 2*var(--p)),
+    calc(100% - var(--p)) calc(100% - var(--p)),calc(100% - 2*var(--p)) calc(100% - var(--p)),calc(100% - 2*var(--p)) 100%,
+    calc(2*var(--p)) 100%,calc(2*var(--p)) calc(100% - var(--p)),var(--p) calc(100% - var(--p)),var(--p) calc(100% - 2*var(--p)),
+    0 calc(100% - 2*var(--p)),0 calc(2*var(--p)),var(--p) calc(2*var(--p)),var(--p) var(--p),calc(2*var(--p)) var(--p));
+  --fill:#fff;--ink:#000;position:relative;isolation:isolate;font-family:"Silkscreen",ui-monospace,monospace;font-size:16px;
+  line-height:1;letter-spacing:0;border:0;border-radius:0;background:#fff;color:var(--ink);clip-path:var(--s);
+  -webkit-font-smoothing:none;padding:calc(3*var(--p)) calc(5*var(--p));min-height:44px;cursor:pointer}
+.px::before{content:"";position:absolute;inset:var(--p);background:var(--fill);clip-path:var(--s);z-index:-1}
+.px.ghost{--fill:#000;--ink:#fff;background:#fff}
+.px:hover,.px:focus-visible{--fill:#000;--ink:#fff;outline:0}
+.px.ghost:hover,.px.ghost:focus-visible{--fill:#fff;--ink:#000}
+#intro .btns{gap:20px}
+#intro .px{--p:6px;font-size:24px}
+#keys{position:fixed;right:12px;bottom:12px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;opacity:0;transition:opacity .4s}
 #keys.show,#keys:hover,#keys:focus-within{opacity:1}
 body.idle{cursor:none}
-#keys button{min-height:32px;padding:4px 12px;font-size:13px;margin-left:6px}
+#keys .px{--p:4px;font-size:16px;padding:10px 14px;min-height:40px}
+#hud{font-family:"Silkscreen",ui-monospace,monospace;font-size:16px;border:4px solid #fff;border-radius:0;background:#000;color:#fff}
+#hud input{accent-color:#fff}
+#meter{border-radius:0;height:8px;background:#222}
+#msg{font-family:"Silkscreen",ui-monospace,monospace;font-size:16px;font-weight:400;color:#fff;-webkit-font-smoothing:none}
+#bar{height:8px;width:240px}
 #meter{position:fixed;left:12px;bottom:12px;width:120px;height:4px;background:#222;border-radius:2px;overflow:hidden}
 #meter i{display:block;height:100%;width:0;background:#fff}
 @media (prefers-reduced-motion:reduce){#msg{transition:none}}
@@ -62,8 +73,8 @@ body.idle{cursor:none}
   <div class="start">
   <h1>Branches</h1>
   <div class="btns">
-    <button id="go">Start with camera and microphone</button>
-    <button id="demo" class="ghost">Try with the mouse</button>
+    <button id="go" class="px">Start with camera and microphone</button>
+    <button id="demo" class="px ghost">Try with the mouse</button>
   </div>
   </div>
 </div>
@@ -386,8 +397,8 @@ function recalibrate() {
   calHold = true;
   let n = 5;
   const tick = () => {
-    if (n > 0) { say(`Step out of the camera’s view… ${n}`); n--; setTimeout(tick, 1000); }
-    else { calHold = false; forest.vision.calibrate(); say('Learning the empty room — stay out of view'); $('bar').hidden = false; }
+    if (n > 0) { say(String(n)); n--; setTimeout(tick, 1000); }
+    else { calHold = false; forest.vision.calibrate(); say(''); $('bar').hidden = false; }
   };
   tick();
 }
@@ -399,7 +410,6 @@ function startDemo() {
   P.testmode = 1; P.testpresent = 1; P.testvoice = 0;
   mode = 'demo';
   setupKeys();
-  say('Move the mouse to walk. Hold the mouse button (or space) to sing — higher on screen is a higher voice. Scroll for loudness, Shift to crouch. Move without singing to erase.', 9000);
 }
 
 // demo controls
@@ -434,8 +444,8 @@ addEventListener('wheel', e => {
 
 function setupKeys() {
   $('keys').hidden = false; $('meter').hidden = false;
-  $('keys').innerHTML = (mode === 'live' ? '<button id="kc" class="ghost">Recalibrate (C)</button>' : '') +
-    '<button id="ks" class="ghost">Silhouette (S)</button><button id="kd" class="ghost">Stats (D)</button><button id="kt" class="ghost">Settings</button><button id="kf" class="ghost">Fullscreen (F)</button>';
+  $('keys').innerHTML = (mode === 'live' ? '<button id="kc" class="px ghost">Recalibrate (C)</button>' : '') +
+    '<button id="ks" class="px ghost">Silhouette (S)</button><button id="kd" class="px ghost">Stats (D)</button><button id="kt" class="px ghost">Settings</button><button id="kf" class="px ghost">Fullscreen (F)</button>';
   if ($('kc')) $('kc').onclick = recalibrate;
   $('ks').onclick = () => { showSil = !showSil; };
   $('kd').onclick = () => { showStats = !showStats; };
@@ -488,7 +498,7 @@ function loop(now) {
     const V = forest.vision;
     if (mode === 'live' && !calHold) {
       if (V.calibrating) { calWasOn = true; $('bar').firstElementChild.style.width = (V.calProgress * 100) + '%'; }
-      else if (calWasOn) { calWasOn = false; $('bar').hidden = true; say('Ready. Step in and sing.', 4000); }
+      else if (calWasOn) { calWasOn = false; $('bar').hidden = true; $('msg').hidden = true; }
     }
     $('meter').firstElementChild.style.width = (forest.audio.active ? 15 + 85 * forest.audio.loud : 8 * Math.max(0, Math.min(1, (forest.audio.env - forest.audio.nf) / 9))) + '%';
   }
