@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fractal Forest</title>
+<meta name="description" content="An interactive fractal forest: sing to grow trees, move silently to erase them. Runs in your browser with your camera and microphone.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#f2f2f2;--dim:#8a8a8a;--line:#2a2a2a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#sil{pointer-events:none}
+.panel{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.72)}
+.panel[hidden]{display:none}
+.card{max-width:620px;width:100%}
+h1{font-weight:300;font-size:clamp(40px,7vw,64px);line-height:1.05;margin:0 0 12px;letter-spacing:-.01em}
+p{margin:0 0 14px;color:#cfcfcf}
+.how{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:18px 0 22px;padding:0}
+.how dt{color:var(--ink);font-weight:600}
+.how dd{margin:0;color:#bdbdbd}
+.btns{display:flex;flex-wrap:wrap;gap:10px}
+button{font:inherit;font-size:16px;min-height:44px;padding:10px 18px;border-radius:999px;border:1px solid #fff;background:#fff;color:#000;cursor:pointer}
+button.ghost{background:transparent;color:#fff;border-color:#666}
+button:focus-visible{outline:2px solid #fff;outline-offset:3px}
+small,.note{color:var(--dim);font-size:13px}
+#msg{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);text-align:center;font-size:18px;font-weight:300;color:#ddd;pointer-events:none;max-width:90vw;transition:opacity .6s}
+#bar{width:220px;height:2px;background:#333;margin:12px auto 0}
+#bar i{display:block;height:100%;width:0;background:#fff}
+#hud{position:fixed;top:12px;right:12px;font-size:13px;line-height:1.45;color:#bbb;background:rgba(0,0,0,.6);padding:10px 12px;border:1px solid var(--line);border-radius:8px;max-width:calc(100vw - 24px)}
+#hud[hidden]{display:none}
+#hud b{color:#fff;font-weight:600;display:inline-block;min-width:104px}
+#hud label{display:flex;gap:10px;align-items:center;margin-top:6px}
+#hud input{width:140px;accent-color:#fff}
+#keys{position:fixed;right:12px;bottom:10px;font-size:13px;color:#666;text-align:right}
+#keys button{min-height:32px;padding:4px 12px;font-size:13px;margin-left:6px}
+#meter{position:fixed;left:12px;bottom:12px;width:120px;height:4px;background:#222;border-radius:2px;overflow:hidden}
+#meter i{display:block;height:100%;width:0;background:#fff}
+@media (prefers-reduced-motion:reduce){#msg{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="sil"></canvas>
+
+<div class="panel" id="intro">
+  <div class="card">
+    <h1>Fractal Forest</h1>
+    <p>A forest that grows from your voice and your body. Every tree is one recursive branching rule, grown forward while you sing and run backward when you move in silence.</p>
+    <dl class="how">
+      <dt>Sing</dt><dd>A tree grows where you stand.</dd>
+      <dt>Pitch</dt><dd>Low voices grow broad, forking trees; high voices grow tall, narrow spires.</dd>
+      <dt>Loudness</dt><dd>Louder makes bigger trees, and sometimes a giant.</dd>
+      <dt>Crouch</dt><dd>Crouching while you sing makes thicker trunks.</dd>
+      <dt>Walk</dt><dd>Walk to the edge of the camera view to travel through the forest.</dd>
+      <dt>Move silently</dt><dd>Branches you touch retract, finest twigs first.</dd>
+    </dl>
+    <div class="btns">
+      <button id="go">Start with camera and microphone</button>
+      <button id="demo" class="ghost">Try with the mouse</button>
+    </div>
+    <p class="note" style="margin-top:16px">Works best on a laptop with the camera still, a plain background and room to step back so your whole body is in view. Nothing is recorded or sent anywhere: everything runs in this browser tab.</p>
+  </div>
+</div>
+
+<div id="msg" hidden><span id="msgt"></span><div id="bar" hidden><i></i></div></div>
+<div id="hud" hidden></div>
+<div id="meter" hidden><i></i></div>
+<div id="keys" hidden></div>
+
+<video id="cam" playsinline muted hidden></video>
+<script src="forest-core.js"></script>
+<script>
+{
+const {A, MAXSEG, VW, VH, Forest, DEFAULTS} = FF;
+const P = Object.assign({}, DEFAULTS);
+const $ = id => document.getElementById(id);
+const glc = $('gl'), silc = $('sil'), video = $('cam');
+let forest = null, mode = null, showSil = true, showStats = true, showHud = false, analyser = null, abuf = null;
+
+// ------------------------------------------------------------------ WebGL: instanced tapered capsules
+const gl = glc.getContext('webgl2', {antialias: false, alpha: false, premultipliedAlpha: false});
+const VS = `#version 300 es
+in vec2 corner; in vec4 seg; in vec4 rl;
+uniform float px; uniform float aw;
+out vec2 world; flat out vec4 vseg; flat out vec2 rad; flat out vec2 lum;
+void main(){
+  vec2 a = seg.xy, b = seg.zw;
+  float r = max(max(rl.x, rl.y), px*0.5) + px*1.5;
+  vec2 d = b - a; float L = length(d);
+  vec2 dir = L > 1e-7 ? d / L : vec2(0.0, 1.0);
+  vec2 nrm = vec2(-dir.y, dir.x);
+  vec2 pos = mix(a - dir*r, b + dir*r, corner.y + 0.5) + nrm * (corner.x*2.0) * r;
+  gl_Position = vec4(pos.x/aw*2.0-1.0, pos.y*2.0-1.0, 0.0, 1.0);
+  world = pos; vseg = seg; rad = rl.xy; lum = rl.zw;
+}`;
+const FS = `#version 300 es
+precision highp float;
+in vec2 world; flat in vec4 vseg; flat in vec2 rad; flat in vec2 lum;
+uniform float px; out vec4 o;
+void main(){
+  vec2 a = vseg.xy, ba = vseg.zw - a;
+  float h = clamp(dot(world - a, ba) / max(dot(ba, ba), 1e-12), 0.0, 1.0);
+  float r = mix(rad.x, rad.y, h);
+  float dist = length(world - (a + ba*h)) - max(r, px*0.5);
+  float cov = clamp(0.5 - dist/px, 0.0, 1.0) * min(1.0, r/(px*0.5));
+  float l = clamp(mix(lum.x, lum.y, h), 0.0, 1.0) * cov;
+  if (l < 0.004) discard;
+  o = vec4(vec3(l), 1.0);
+}`;
+function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(s); return s; }
+const prog = gl.createProgram();
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
+gl.useProgram(prog);
+const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+const qb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, qb);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-.5,-.5, .5,-.5, -.5,.5, .5,.5]), gl.STATIC_DRAW);
+const locC = gl.getAttribLocation(prog, 'corner'); gl.enableVertexAttribArray(locC); gl.vertexAttribPointer(locC, 2, gl.FLOAT, false, 0, 0);
+const ib = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, ib);
+gl.bufferData(gl.ARRAY_BUFFER, MAXSEG * 32, gl.DYNAMIC_DRAW);
+const locS = gl.getAttribLocation(prog, 'seg'), locR = gl.getAttribLocation(prog, 'rl');
+gl.enableVertexAttribArray(locS); gl.vertexAttribPointer(locS, 4, gl.FLOAT, false, 32, 0); gl.vertexAttribDivisor(locS, 1);
+gl.enableVertexAttribArray(locR); gl.vertexAttribPointer(locR, 4, gl.FLOAT, false, 32, 16); gl.vertexAttribDivisor(locR, 1);
+const uPx = gl.getUniformLocation(prog, 'px'), uAw = gl.getUniformLocation(prog, 'aw');
+gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE, gl.ONE);
+
+let vp = {x: 0, y: 0, w: 1, h: 1};
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
+  for (const c of [glc, silc]) { c.width = W; c.height = H; }
+  let w = W, h = Math.round(W / A);
+  if (h > H) { h = H; w = Math.round(H * A); }
+  vp = {x: Math.round((W - w) / 2), y: Math.round((H - h) / 2), w, h};
+}
+addEventListener('resize', resize); resize();
+
+function draw() {
+  gl.viewport(0, 0, glc.width, glc.height);
+  gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  if (!forest || !forest.nseg) return;
+  gl.viewport(vp.x, vp.y, vp.w, vp.h);
+  gl.uniform1f(uPx, 1 / vp.h); gl.uniform1f(uAw, A);
+  gl.bindBuffer(gl.ARRAY_BUFFER, ib);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, forest.inst, 0, forest.nseg * 8);
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, forest.nseg);
+}
+
+// Diagnostics layer, as in the TouchDesigner version: the silhouette exactly as the erasure sees it
+// (camera columns span the view, foot row on the ground line), sampled at 320 x 180 and drawn as
+// hard-edged pixels at 18 % white, plus the live stats in cyan monospace at the top left of the frame.
+const sctx = silc.getContext('2d');
+const SW = 320, SH = 180;
+const silBuf = document.createElement('canvas'); silBuf.width = SW; silBuf.height = SH;
+const sbctx = silBuf.getContext('2d');
+const silImg = sbctx.createImageData(SW, SH);
+function drawOverlay() {
+  sctx.clearRect(0, 0, silc.width, silc.height);
+  if (!forest) return;
+  const V = forest.vision;
+  if (showSil && V.mask && V.present) {
+    const {w: mw, h: mh} = V, d = silImg.data;
+    for (let r = 0; r < SH; r++) {
+      const ys = 1 - (r + 0.5) / SH, v = ys - forest.ground + V.foot_v;      // screen y (0 bottom) -> camera row
+      const ok = v >= 0 && v < 1, row = Math.min(mh - 1, Math.max(0, Math.floor(v * mh)));
+      for (let c = 0; c < SW; c++) {
+        const col = Math.min(mw - 1, Math.floor((c + 0.5) / SW * mw));
+        const on = ok && V.mask[row * mw + col];
+        const i = 4 * (r * SW + c);
+        d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = on ? 46 : 0;           // 0.18 x 255
+      }
+    }
+    sbctx.putImageData(silImg, 0, 0);
+    sctx.imageSmoothingEnabled = false;
+    sctx.drawImage(silBuf, vp.x, vp.y, vp.w, vp.h);
+  }
+  if (showStats) {
+    const fs = Math.max(10, Math.round(vp.h * 15 / 1080 * 1.25)), lh = Math.round(fs * 1.32);
+    sctx.font = `${fs}px "Andale Mono", "SF Mono", Menlo, Consolas, monospace`;
+    sctx.textBaseline = 'top';
+    sctx.fillStyle = 'rgb(140,230,255)';                                   // (0.55, 0.9, 1.0)
+    const x = vp.x + Math.round(vp.h * 18 / 1080) + 4;
+    let y = vp.y + Math.round(vp.h * 18 / 1080) + 4;
+    for (const [k, val] of forest.diag()) { sctx.fillText(k.padEnd(22) + val, x, y); y += lh; }
+  }
+}
+
+// ------------------------------------------------------------------ camera frame -> 128 x 72, mirrored, rows bottom -> top
+const cap = document.createElement('canvas'); cap.width = VW; cap.height = VH;
+const cctx = cap.getContext('2d', {willReadFrequently: true});
+const frame = new Float32Array(VW * VH * 3);
+let lastVT = -1, lastFrameT = 0;
+function grabFrame(now) {
+  if (!video.videoWidth || video.currentTime === lastVT) return null;
+  lastVT = video.currentTime;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  let sw = vw, shh = Math.round(vw / A);
+  if (shh > vh) { shh = vh; sw = Math.round(vh * A); }
+  cctx.setTransform(-1, 0, 0, 1, VW, 0);
+  cctx.drawImage(video, (vw - sw) / 2, (vh - shh) / 2, sw, shh, 0, 0, VW, VH);
+  const d = cctx.getImageData(0, 0, VW, VH).data;
+  for (let r = 0; r < VH; r++) {
+    const src = (VH - 1 - r) * VW * 4, dst = r * VW * 3;
+    for (let x = 0; x < VW; x++) {
+      frame[dst + 3 * x] = d[src + 4 * x] / 255; frame[dst + 3 * x + 1] = d[src + 4 * x + 1] / 255; frame[dst + 3 * x + 2] = d[src + 4 * x + 2] / 255;
+    }
+  }
+  const dt = lastFrameT ? (now - lastFrameT) / 1000 : 1 / 30;
+  lastFrameT = now;
+  return dt;
+}
+
+// ------------------------------------------------------------------ messages
+let msgTimer = null;
+function say(text, ms) {
+  $('msg').hidden = false; $('msg').style.opacity = 1; $('msgt').textContent = text;
+  clearTimeout(msgTimer);
+  if (ms) msgTimer = setTimeout(() => { $('msg').style.opacity = 0; }, ms);
+}
+
+// ------------------------------------------------------------------ start
+async function startLive() {
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {width: {ideal: 1280}, height: {ideal: 720}, facingMode: 'user'},
+      audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false},
+    });
+  } catch (e) {
+    say('Camera or microphone access was blocked. Allow both in the browser’s address bar and reload, or try the mouse version.');
+    $('intro').hidden = false;
+    return;
+  }
+  video.srcObject = stream; await video.play();
+  const ac = new (window.AudioContext || window.webkitAudioContext)();
+  await ac.resume();
+  const src = ac.createMediaStreamSource(stream);
+  analyser = ac.createAnalyser(); analyser.fftSize = 2048; src.connect(analyser);
+  abuf = new Float32Array(2048);
+  forest = new Forest(ac.sampleRate);
+  forest.reset_all(P);
+  mode = 'live';
+  setupKeys();
+  recalibrate();
+}
+
+function recalibrate() {
+  if (mode !== 'live') return;
+  forest.vision.calibrate();
+  forest.vision.bg = null;
+  calHold = true;
+  let n = 5;
+  const tick = () => {
+    if (n > 0) { say(`Step out of the camera’s view… ${n}`); n--; setTimeout(tick, 1000); }
+    else { calHold = false; forest.vision.calibrate(); say('Learning the empty room — stay out of view'); $('bar').hidden = false; }
+  };
+  tick();
+}
+let calHold = false, calWasOn = false;
+
+function startDemo() {
+  forest = new Forest(48000);
+  forest.reset_all(P);
+  P.testmode = 1; P.testpresent = 1; P.testvoice = 0;
+  mode = 'demo';
+  setupKeys();
+  say('Move the mouse to walk. Hold the mouse button (or space) to sing — higher on screen is a higher voice. Scroll for loudness, Shift to crouch. Move without singing to erase.', 9000);
+}
+
+// demo controls
+let demoVol = 0.6;
+function demoPointer(e) {
+  if (mode !== 'demo') return;
+  P.testx = Math.min(0.95, Math.max(0.05, e.clientX / innerWidth));
+  const yv = 1 - e.clientY / innerHeight;
+  P.testfreq = 120 * Math.pow(400 / 120, Math.min(1, Math.max(0, yv)));
+}
+addEventListener('pointermove', demoPointer);
+addEventListener('pointerdown', e => { if (mode === 'demo' && (e.target === silc || e.target === glc)) { demoPointer(e); P.testvoice = 1; } });
+addEventListener('pointerup', () => { if (mode === 'demo') P.testvoice = 0; });
+addEventListener('wheel', e => {
+  if (mode !== 'demo') return;
+  demoVol = Math.min(1, Math.max(0, demoVol - e.deltaY * 0.001));
+  say(`Loudness ${Math.round(demoVol * 100)}%`, 1200);
+}, {passive: true});
+
+function setupKeys() {
+  $('keys').hidden = false; $('meter').hidden = false;
+  $('keys').innerHTML = (mode === 'live' ? '<button id="kc" class="ghost">Recalibrate (C)</button>' : '') +
+    '<button id="ks" class="ghost">Silhouette (S)</button><button id="kd" class="ghost">Stats (D)</button><button id="kt" class="ghost">Settings</button><button id="kf" class="ghost">Fullscreen (F)</button>';
+  if ($('kc')) $('kc').onclick = recalibrate;
+  $('ks').onclick = () => { showSil = !showSil; };
+  $('kd').onclick = () => { showStats = !showStats; };
+  $('kt').onclick = () => { showHud = !showHud; if (showHud) buildHud(); $('hud').hidden = !showHud; };
+  $('kf').onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); };
+}
+addEventListener('keydown', e => {
+  if (!mode || e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if (k === 's') showSil = !showSil;
+  else if (k === 'd') showStats = !showStats;
+  else if (k === 'f') $('kf').click();
+  else if (k === 'c') recalibrate();
+  else if (k === 'r') { forest.reset_all(P); say('Forest cleared', 1500); }
+  else if (k === ' ' && mode === 'demo') { P.testvoice = 1; e.preventDefault(); }
+  else if (k === 'shift' && mode === 'demo') P.testheight = 0.55;
+});
+addEventListener('keyup', e => {
+  if (mode !== 'demo') return;
+  if (e.key === ' ') P.testvoice = 0;
+  if (e.key === 'Shift') P.testheight = 1;
+});
+
+// ------------------------------------------------------------------ HUD (diagnostics + two live controls)
+function buildHud() {
+  $('hud').innerHTML =
+    `<label>Mic sensitivity <input id="ms" type="range" min="0.25" max="4" step="0.05" value="${P.micsensitivity}"></label>` +
+    `<label>Body detection <input id="ds" type="range" min="0.02" max="0.2" step="0.005" value="${0.22 - P.detectsens}"></label>` +
+    `<div class="note">R clears the forest</div>`;
+  $('ms').oninput = e => { P.micsensitivity = +e.target.value; };
+  $('ds').oninput = e => { P.detectsens = 0.22 - +e.target.value; };
+}
+let hudT = 0;
+
+// ------------------------------------------------------------------ main loop
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (forest) {
+    let img = null, imgDt = dt;
+    if (mode === 'live') {
+      analyser.getFloatTimeDomainData(abuf);
+      forest.audio.buf.set(abuf, forest.audio.buf.length - 2048);
+      const fdt = grabFrame(now);
+      if (fdt !== null && !calHold) { img = frame; imgDt = fdt; }
+    } else {
+      P.testlevel = 0.004 * Math.pow(75, demoVol);
+    }
+    forest.step(dt, P, img, imgDt);
+    const V = forest.vision;
+    if (mode === 'live' && !calHold) {
+      if (V.calibrating) { calWasOn = true; $('bar').firstElementChild.style.width = (V.calProgress * 100) + '%'; }
+      else if (calWasOn) { calWasOn = false; $('bar').hidden = true; say('Ready. Step in and sing.', 4000); }
+    }
+    $('meter').firstElementChild.style.width = (forest.audio.active ? 15 + 85 * forest.audio.loud : 8 * Math.max(0, Math.min(1, (forest.audio.env - forest.audio.nf) / 9))) + '%';
+  }
+  draw();
+  drawOverlay();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+$('go').onclick = () => { $('intro').hidden = true; startLive(); };
+$('demo').onclick = () => { $('intro').hidden = true; startDemo(); };
+window.__ff = () => ({forest, P});
+}
+</script>
+</body>
+</html>
