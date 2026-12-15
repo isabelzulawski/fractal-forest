@@ -47,11 +47,15 @@ h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
   line-height:1;letter-spacing:0;border:0;border-radius:0;background:#fff;color:var(--ink);clip-path:var(--s);
   padding:13px 20px;min-height:44px;cursor:pointer}
 .px::before{content:"";position:absolute;inset:var(--b);background:var(--fill);clip-path:var(--s);z-index:-1}
+button.px{color:var(--ink)}
 .px.ghost{--fill:#000;--ink:#fff;background:#fff}
 .px:hover,.px:focus-visible{--fill:#000;--ink:#fff;outline:0}
 .px.ghost:hover,.px.ghost:focus-visible{--fill:#fff;--ink:#000}
 #intro .btns{gap:20px}
 #intro .px{--p:4px;font-size:17px;padding:15px 24px}
+/* start buttons: black, drawn at the title outline's grey (0.55); white fill on hover */
+#intro .px.ghost{background:#8c8c8c;--fill:#000;--ink:#8c8c8c}
+#intro .px.ghost:hover,#intro .px.ghost:focus-visible{background:#fff;--fill:#fff;--ink:#000}
 #keys{position:fixed;right:12px;bottom:12px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;opacity:0;transition:opacity .4s}
 #keys.show,#keys:hover,#keys:focus-within{opacity:1}
 body.idle{cursor:none}
@@ -75,8 +79,8 @@ body.idle{cursor:none}
   <div class="start">
   <h1>Branches</h1>
   <div class="btns">
-    <button id="go" class="px">Start with camera and microphone</button>
-    <button id="demo" class="px ghost">Try with the mouse</button>
+    <button id="go" class="px ghost">start with camera and microphone</button>
+    <button id="demo" class="px ghost">try with the mouse</button>
   </div>
   </div>
 </div>
