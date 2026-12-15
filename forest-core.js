@@ -713,6 +713,7 @@ class Plant {
     this.act = new Float64Array(this.nb);
     this.halfw = maxAbsX(this.pts, b => !this.isroot[b]) + 0.02;
     this.extent = maxAbsX(this.pts) + 0.02;
+    this.height = maxY(this.pts);
     let gc = 1, gr = 1;
     for (let b = 0; b < this.nb; b++) { if (this.isroot[b]) gr = Math.max(gr, this.gen[b]); else gc = Math.max(gc, this.gen[b]); }
     this.genf = Float64Array.from(this.gen, (g, b) => g / (this.isroot[b] ? gr : gc));

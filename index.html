@@ -30,8 +30,10 @@ small,.note{color:var(--dim);font-size:13px}
 #hud label{display:flex;gap:10px;align-items:center;margin-top:6px}
 #hud input{width:140px;accent-color:#fff}
 .btns{justify-content:center}
-.start{text-align:center}
-h1{font-weight:300;font-size:clamp(56px,11vw,132px);line-height:1;letter-spacing:-.02em;margin:0 0 40px;color:#fff}
+#intro{background:transparent;place-items:initial}
+h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+#intro .btns{position:fixed;left:16px;right:16px;top:var(--by,70%);transition:opacity .4s}
+#intro.leaving .btns{opacity:0}
 #keys{position:fixed;right:12px;bottom:10px;font-size:13px;color:#666;text-align:right;opacity:0;transition:opacity .4s}
 #keys.show,#keys:hover,#keys:focus-within{opacity:1}
 body.idle{cursor:none}
@@ -123,19 +125,150 @@ function resize() {
   let w = W, h = Math.round(W / A);
   if (h > H) { h = H; w = Math.round(H * A); }
   vp = {x: Math.round((W - w) / 2), y: Math.round((H - h) / 2), w, h};
+  // start buttons sit under the title's roots (world y = 0.27 inside the 16:9 frame)
+  document.documentElement.style.setProperty('--by', ((vp.y + vp.h * (1 - 0.27)) / dpr) + 'px');
 }
 addEventListener('resize', resize); resize();
 
+function drawInst(inst, n) {
+  if (!n) return;
+  gl.bindBuffer(gl.ARRAY_BUFFER, ib);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, inst, 0, n * 8);
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+}
 function draw() {
   gl.viewport(0, 0, glc.width, glc.height);
   gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
-  if (!forest || !forest.nseg) return;
   gl.viewport(vp.x, vp.y, vp.w, vp.h);
   gl.uniform1f(uPx, 1 / vp.h); gl.uniform1f(uAw, A);
-  gl.bindBuffer(gl.ARRAY_BUFFER, ib);
-  gl.bufferSubData(gl.ARRAY_BUFFER, 0, forest.inst, 0, forest.nseg * 8);
-  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, forest.nseg);
+  if (forest) drawInst(forest.inst, forest.nseg);
+  if (T.state !== 'off') drawInst(T.inst, T.n);
 }
+
+// ------------------------------------------------------------------ title: the word drawn by the forest itself
+// "Branches" is set in type, traced into a hairline outline (marching squares on the rendered glyphs), and
+// small trees from the same recursive rule sprout from its edges along the outward normal: crowns from the
+// tops of letters, roots from the bottoms, twigs from the sides. They unfold left to right with the forest's
+// tip glow; pressing start runs them backward, finest twigs first, like silent erasure.
+const T = {inst: new Float32Array(160000 * 8), n: 0, seg: [], plants: [], t: 0, state: 'off', fade: 0};
+const TP = Object.assign({}, DEFAULTS, {roots: 0, maxbranches: 420, randomness: 0.3});
+async function buildTitle() {
+  try { await Promise.race([document.fonts.load('300 200px "Hanken Grotesk"'), new Promise(r => setTimeout(r, 1500))]); } catch (e) {}
+  const MH = 900, MW = Math.round(MH * A);                 // mask pixels; world x = px / MH, y = 1 - py / MH
+  const c = document.createElement('canvas'); c.width = MW; c.height = MH;
+  const x = c.getContext('2d', {willReadFrequently: true});
+  let fs = 250;
+  const font = s => `300 ${s}px "Hanken Grotesk", "Helvetica Neue", Arial, sans-serif`;
+  x.font = font(fs);
+  const tw = x.measureText('Branches').width;
+  if (tw > MW * 0.78) fs *= MW * 0.78 / tw;
+  x.font = font(fs); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+  x.fillText('Branches', MW / 2, MH * 0.6);
+  const d = x.getImageData(0, 0, MW, MH).data;
+  const m = (i, j) => (i < 0 || j < 0 || i >= MW || j >= MH) ? 0 : d[4 * (j * MW + i) + 3] / 255;
+  // marching squares at iso 0.5, cell = 2 px
+  const S = 2, seg = [], edges = [];
+  const lerpE = (a, b) => (0.5 - a) / (b - a);
+  for (let j = 0; j < MH - S; j += S) for (let i = 0; i < MW - S; i += S) {
+    const v0 = m(i, j), v1 = m(i + S, j), v2 = m(i + S, j + S), v3 = m(i, j + S);
+    const k = (v0 > .5) | (v1 > .5) << 1 | (v2 > .5) << 2 | (v3 > .5) << 3;
+    if (k === 0 || k === 15) continue;
+    const pt = [];
+    if ((v0 > .5) !== (v1 > .5)) pt.push([i + S * lerpE(v0, v1), j]);
+    if ((v1 > .5) !== (v2 > .5)) pt.push([i + S, j + S * lerpE(v1, v2)]);
+    if ((v3 > .5) !== (v2 > .5)) pt.push([i + S * lerpE(v3, v2), j + S]);
+    if ((v0 > .5) !== (v3 > .5)) pt.push([i, j + S * lerpE(v0, v3)]);
+    for (let q = 0; q + 1 < pt.length; q += 2) {
+      const [ax, ay] = pt[q], [bx, by] = pt[q + 1];
+      seg.push([ax / MH, 1 - ay / MH, bx / MH, 1 - by / MH]);
+      const mx = (ax + bx) / 2, my = (ay + by) / 2;
+      // outward normal = -grad(alpha), in world orientation (y up)
+      const gx = m(Math.round(mx) + 2, Math.round(my)) - m(Math.round(mx) - 2, Math.round(my));
+      const gy = m(Math.round(mx), Math.round(my) + 2) - m(Math.round(mx), Math.round(my) - 2);
+      const gl_ = Math.hypot(gx, gy);
+      if (gl_ > 0.2) edges.push([mx / MH, 1 - my / MH, -gx / gl_, gy / gl_]);
+    }
+  }
+  T.seg = seg;
+  // seeds along the outline, spaced out; crowns up, roots down, a few side twigs
+  const rng = new FF.RNG(7), picked = [];
+  for (let k = edges.length - 1; k > 0; k--) { const r = Math.floor(rng.random() * (k + 1)); [edges[k], edges[r]] = [edges[r], edges[k]]; }
+  // open space along the normal (no trees inside the counters of a, e, B; roots only below the word)
+  const clear = (e, dist) => {
+    for (let s = 6; s <= dist; s += 3) {
+      const px = e[0] * MH + e[2] * s, py = (1 - e[1]) * MH - e[3] * s;
+      if (m(Math.round(px), Math.round(py)) > 0.1) return false;
+    }
+    return true;
+  };
+  for (const e of edges) {
+    const ny = e[3], kind = ny > 0.7 ? 'up' : ny < -0.7 ? 'down' : 'side';
+    const prob = kind === 'up' ? 0.9 : kind === 'down' ? 0.45 : 0.06;
+    if (rng.random() > prob) continue;
+    if (!clear(e, kind === 'up' ? 120 : kind === 'down' ? 60 : 40)) continue;
+    const gap = kind === 'up' ? 0.07 : 0.05;
+    if (picked.some(p => Math.hypot(p[0] - e[0], p[1] - e[1]) < gap)) continue;
+    picked.push([...e, kind]);
+    if (picked.length >= 34) break;
+  }
+  T.plants = picked.map(([bx, by, nx, ny, kind], i) => {
+    const big = kind === 'up' && rng.random() < 0.22;
+    const h = kind === 'up' ? (big ? 0.15 + 0.1 * rng.random() : 0.05 + 0.07 * rng.random())
+      : kind === 'down' ? 0.035 + 0.05 * rng.random() : 0.02 + 0.03 * rng.random();
+    const pitch = kind === 'down' ? 0.1 * rng.random() : rng.random();
+    const p = new FF.Plant(0, 1000 + i * 7919, pitch, big ? 0.9 : 0.35 + 0.4 * rng.random(), 0.35, TP, 0);
+    return {p, bx, by, s: h / Math.max(p.height, 1e-3), ang: Math.atan2(ny, nx) - Math.PI / 2,
+      delay: 0.5 + (bx / A) * 1.8 + 0.35 * rng.random(), rate: 0.35 + 0.2 * rng.random()};
+  });
+  T.t = 0; T.state = 'grow';
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { for (const o of T.plants) o.p.g.fill(1); T.t = 99; }
+}
+function stepTitle(dt) {
+  if (T.state === 'off') return;
+  T.t += dt;
+  const S = T.inst, hl = 0.00045;
+  let n = 0;
+  if (T.state === 'grow') T.fade = Math.min(1, T.t / 0.8);
+  else T.fade = Math.max(0, T.fade - dt / 0.7);
+  for (const [ax, ay, bx, by] of T.seg) {
+    const o = n++ * 8, l = 0.95 * T.fade;
+    S[o] = ax; S[o + 1] = ay; S[o + 2] = bx; S[o + 3] = by; S[o + 4] = S[o + 5] = 0.0012; S[o + 6] = S[o + 7] = l;
+  }
+  let alive = false;
+  for (const tr of T.plants) {
+    const p = tr.p;
+    if (T.state === 'grow' && T.t > tr.delay) p.grow(tr.rate, dt);
+    else if (T.state === 'erase') p.erode(new Float64Array(p.nb).fill(1), 1.6, dt);
+    p.fade(dt);
+    const cs = Math.cos(tr.ang) * tr.s, sn = Math.sin(tr.ang) * tr.s, pts = p.pts;
+    for (let b = 0; b < p.nb; b++) {
+      const g = p.g[b];
+      if (g <= 1e-6) continue;
+      alive = true;
+      const w0 = Math.max(p.w0[b] * tr.s, hl), w1 = Math.max(p.w1[b] * tr.s, hl);
+      const base = 0.7 * p.tone * (1 - 0.3 * p.genf[b]), act = Math.abs(p.act[b]), Lb = p.L[b];
+      const lum = pos => base + (1 - base) * 0.6 * act * Math.exp(-Math.max(g - pos, 0) * Lb / 0.05);
+      for (let k = 0; k < 3; k++) {
+        const f = Math.min(1, Math.max(0, g * 3 - k));
+        if (f <= 0 || n >= 160000) break;
+        const i = (b * 4 + k) * 2, ax = pts[i], ay = pts[i + 1];
+        const ex = ax + (pts[i + 2] - ax) * f, ey = ay + (pts[i + 3] - ay) * f, o = n++ * 8;
+        S[o] = tr.bx + cs * ax - sn * ay; S[o + 1] = tr.by + sn * ax + cs * ay;
+        S[o + 2] = tr.bx + cs * ex - sn * ey; S[o + 3] = tr.by + sn * ex + cs * ey;
+        S[o + 4] = w0 + (w1 - w0) * k / 3; S[o + 5] = w0 + (w1 - w0) * (k + f) / 3;
+        S[o + 6] = lum(k / 3); S[o + 7] = lum((k + f) / 3);
+      }
+    }
+  }
+  T.n = n;
+  if (T.state === 'erase' && !alive && T.fade <= 0) T.state = 'off';
+}
+function leaveTitle() {
+  T.state = 'erase';
+  $('intro').classList.add('leaving');
+  setTimeout(() => { $('intro').hidden = true; $('intro').classList.remove('leaving'); }, 450);
+}
+buildTitle();
 
 // Diagnostics layer, as in the TouchDesigner version: the silhouette exactly as the erasure sees it
 // (camera columns span the view, foot row on the ground line), sampled at 320 x 180 and drawn as
@@ -219,7 +352,7 @@ async function startLive() {
     });
   } catch (e) {
     say('Camera or microphone access was blocked. Allow both in the browser’s address bar and reload, or try the mouse version.');
-    $('intro').hidden = false;
+    setTimeout(() => { $('intro').hidden = false; buildTitle(); }, 500);
     return;
   }
   video.srcObject = stream; await video.play();
@@ -348,14 +481,15 @@ function loop(now) {
     }
     $('meter').firstElementChild.style.width = (forest.audio.active ? 15 + 85 * forest.audio.loud : 8 * Math.max(0, Math.min(1, (forest.audio.env - forest.audio.nf) / 9))) + '%';
   }
+  stepTitle(dt);
   draw();
   drawOverlay();
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
 
-$('go').onclick = () => { $('intro').hidden = true; startLive(); };
-$('demo').onclick = () => { $('intro').hidden = true; startDemo(); };
+$('go').onclick = () => { leaveTitle(); startLive(); };
+$('demo').onclick = () => { leaveTitle(); startDemo(); };
 window.__ff = () => ({forest, P});
 }
 </script>
