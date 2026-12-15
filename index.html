@@ -6,7 +6,7 @@
 <title>Branches</title>
 <meta name="description" content="Branches: an interactive fractal forest. Sing to grow trees, move silently to erase them. Runs in your browser with your camera and microphone.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600&family=Silkscreen&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--ink:#f2f2f2;--dim:#8a8a8a;--line:#2a2a2a}
 *{box-sizing:border-box;min-width:0}
@@ -36,29 +36,29 @@ h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 #intro.leaving .btns{opacity:0}
 /* Pixel buttons. --p is one pixel block: the border is one block thick and every corner is a two-block
    staircase (clip-path). The button itself is the border colour; ::before is the fill, inset one block and
-   cut with the same staircase. Silkscreen sits on an 8-unit grid, so 16 / 24 px give crisp 2 / 3 px pixels. */
+   cut with the same staircase. Text is set in the title font (Hanken Grotesk). */
 .px{--p:4px;--s:polygon(calc(2*var(--p)) 0,calc(100% - 2*var(--p)) 0,calc(100% - 2*var(--p)) var(--p),calc(100% - var(--p)) var(--p),
     calc(100% - var(--p)) calc(2*var(--p)),100% calc(2*var(--p)),100% calc(100% - 2*var(--p)),calc(100% - var(--p)) calc(100% - 2*var(--p)),
     calc(100% - var(--p)) calc(100% - var(--p)),calc(100% - 2*var(--p)) calc(100% - var(--p)),calc(100% - 2*var(--p)) 100%,
     calc(2*var(--p)) 100%,calc(2*var(--p)) calc(100% - var(--p)),var(--p) calc(100% - var(--p)),var(--p) calc(100% - 2*var(--p)),
     0 calc(100% - 2*var(--p)),0 calc(2*var(--p)),var(--p) calc(2*var(--p)),var(--p) var(--p),calc(2*var(--p)) var(--p));
-  --fill:#fff;--ink:#000;position:relative;isolation:isolate;font-family:"Silkscreen",ui-monospace,monospace;font-size:16px;
+  --fill:#fff;--ink:#000;position:relative;isolation:isolate;font-family:"Hanken Grotesk",system-ui,sans-serif;font-weight:400;font-size:16px;
   line-height:1;letter-spacing:0;border:0;border-radius:0;background:#fff;color:var(--ink);clip-path:var(--s);
-  -webkit-font-smoothing:none;padding:calc(3*var(--p)) calc(5*var(--p));min-height:44px;cursor:pointer}
+  padding:calc(3*var(--p)) calc(5*var(--p));min-height:44px;cursor:pointer}
 .px::before{content:"";position:absolute;inset:var(--p);background:var(--fill);clip-path:var(--s);z-index:-1}
 .px.ghost{--fill:#000;--ink:#fff;background:#fff}
 .px:hover,.px:focus-visible{--fill:#000;--ink:#fff;outline:0}
 .px.ghost:hover,.px.ghost:focus-visible{--fill:#fff;--ink:#000}
 #intro .btns{gap:20px}
-#intro .px{--p:6px;font-size:24px}
+#intro .px{--p:6px;font-size:20px;font-weight:300;letter-spacing:.01em}
 #keys{position:fixed;right:12px;bottom:12px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;opacity:0;transition:opacity .4s}
 #keys.show,#keys:hover,#keys:focus-within{opacity:1}
 body.idle{cursor:none}
-#keys .px{--p:4px;font-size:16px;padding:10px 14px;min-height:40px}
-#hud{font-family:"Silkscreen",ui-monospace,monospace;font-size:16px;border:4px solid #fff;border-radius:0;background:#000;color:#fff}
+#keys .px{--p:4px;font-size:15px;padding:10px 14px;min-height:40px}
+#hud{font-size:15px;border:4px solid #fff;border-radius:0;background:#000;color:#fff}
 #hud input{accent-color:#fff}
 #meter{border-radius:0;height:8px;background:#222}
-#msg{font-family:"Silkscreen",ui-monospace,monospace;font-size:16px;font-weight:400;color:#fff;-webkit-font-smoothing:none}
+#msg{color:#fff}
 #bar{height:8px;width:240px}
 #meter{position:fixed;left:12px;bottom:12px;width:120px;height:4px;background:#222;border-radius:2px;overflow:hidden}
 #meter i{display:block;height:100%;width:0;background:#fff}
