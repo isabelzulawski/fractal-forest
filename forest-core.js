@@ -1,5 +1,5 @@
 /*
- FRACTAL FOREST - browser port of fractal_forest/ff_core.py (TouchDesigner version).
+ BRANCHES (Fractal Forest) - browser port of fractal_forest/ff_core.py (TouchDesigner version).
  Voice draws, silent movement erases. Same math, same parameters; no TouchDesigner dependency.
 
  Units: the visible viewport is A = 16/9 wide and 1 high, y up, ground at P.ground.
