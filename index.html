@@ -30,6 +30,8 @@ small,.note{color:var(--dim);font-size:13px}
 #hud label{display:flex;gap:10px;align-items:center;margin-top:6px}
 #hud input{width:140px;accent-color:#fff}
 .btns{justify-content:center}
+.start{text-align:center}
+h1{font-weight:300;font-size:clamp(56px,11vw,132px);line-height:1;letter-spacing:-.02em;margin:0 0 40px;color:#fff}
 #keys{position:fixed;right:12px;bottom:10px;font-size:13px;color:#666;text-align:right;opacity:0;transition:opacity .4s}
 #keys.show,#keys:hover,#keys:focus-within{opacity:1}
 body.idle{cursor:none}
@@ -44,9 +46,12 @@ body.idle{cursor:none}
 <canvas id="sil"></canvas>
 
 <div class="panel" id="intro">
+  <div class="start">
+  <h1>Branches</h1>
   <div class="btns">
     <button id="go">Start with camera and microphone</button>
     <button id="demo" class="ghost">Try with the mouse</button>
+  </div>
   </div>
 </div>
 
