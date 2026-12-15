@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Branches — about the project</title>
+<meta name="description" content="How Branches was made: an interactive fractal forest where your voice grows trees and silent movement erases them. Process, design history, algorithms and testing.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+:root{--grey:#8c8c8c;--dim:#5a5a5a;--line:#2a2a2a;--mono:"Andale Mono","SF Mono",Menlo,Consolas,ui-monospace,monospace;--cyan:rgb(140,230,255)}
+*{box-sizing:border-box}
+html{background:#000;color:#d6d6d6;scroll-behavior:smooth}
+body{margin:0;font:300 18px/1.65 "Hanken Grotesk",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:#fff;text-decoration:none;border-bottom:1px solid var(--dim)}
+a:hover{border-color:#fff}
+.wrap{max-width:1080px;margin:0 auto;padding:0 28px}
+.prose{max-width:680px}
+h1,h2,h3{font-weight:300;color:#fff;letter-spacing:-.01em;margin:0}
+h2{font-size:40px;line-height:1.15;margin-bottom:24px}
+h3{font-size:22px;margin:40px 0 10px}
+p{margin:0 0 18px}
+.label,nav,figcaption,.mono,table,.stat b{font-family:var(--mono)}
+.label{font-size:12px;color:var(--grey);letter-spacing:.08em;text-transform:lowercase;display:block;margin-bottom:14px}
+section{padding:110px 0;border-top:1px solid var(--line)}
+
+/* header */
+nav{position:sticky;top:0;z-index:5;background:rgba(0,0,0,.86);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);font-size:13px}
+nav .wrap{display:flex;gap:22px;align-items:center;height:52px;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+nav .wrap::-webkit-scrollbar{display:none}
+nav a{border:0;color:var(--grey)} nav a:hover{color:#fff}
+nav .home{color:#fff;margin-right:auto}
+.hero{padding:120px 0 90px}
+.hero h1{font-size:clamp(72px,13vw,168px);line-height:.95;color:transparent;-webkit-text-stroke:1px var(--grey);font-weight:300;margin:0 0 34px}
+.hero .lede{font-size:26px;line-height:1.45;color:#eee;max-width:760px}
+.hero .meta{font-family:var(--mono);font-size:13px;color:var(--grey);margin-top:34px;display:flex;flex-wrap:wrap;gap:8px 30px}
+.btn{display:inline-block;font:15px var(--mono);color:var(--grey);border:1px solid var(--grey);padding:13px 20px;margin-top:38px;transition:.2s}
+.btn:hover{background:#fff;color:#000;border-color:#fff}
+
+/* mapping table */
+table{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0 10px}
+td,th{text-align:left;padding:13px 14px 13px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--grey);font-weight:400;font-size:12px;letter-spacing:.06em}
+td:first-child{color:#fff;width:34%}
+td:last-child{color:#bbb}
+
+/* figures */
+figure{margin:0}
+figure img{display:block;width:100%;height:auto;background:#0a0a0a}
+figcaption{font-size:12px;color:var(--grey);padding:10px 0 0;line-height:1.55}
+figcaption b{color:#ddd;font-weight:400}
+.grid{display:grid;gap:34px 22px;margin-top:40px}
+.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}
+.wide{grid-column:1/-1}
+.zoom{cursor:zoom-in}
+
+/* timeline chapters */
+.chapter{display:grid;grid-template-columns:150px 1fr;gap:30px;padding:70px 0 0}
+.chapter .when{font-family:var(--mono);font-size:12px;color:var(--grey);padding-top:8px}
+.chapter .when b{display:block;color:#fff;font-weight:400;font-size:28px;font-family:"Hanken Grotesk";font-weight:300;margin-bottom:6px}
+
+/* demo */
+.demo{display:grid;grid-template-columns:1fr 290px;gap:28px;margin-top:40px;align-items:start}
+.demo canvas{width:100%;aspect-ratio:16/10;display:block;background:#000;border:1px solid var(--line)}
+.ctrl{font-family:var(--mono);font-size:13px;color:var(--grey)}
+.ctrl label{display:block;margin:0 0 20px}
+.ctrl label span{display:flex;justify-content:space-between;margin-bottom:8px}
+.ctrl label span i{font-style:normal;color:#fff}
+.ctrl input[type=range]{width:100%;accent-color:#fff}
+.ctrl .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
+.ctrl button{font:13px var(--mono);background:#000;color:var(--grey);border:1px solid var(--grey);padding:10px 14px;cursor:pointer}
+.ctrl button:hover{background:#fff;color:#000;border-color:#fff}
+.ctrl .note{margin-top:18px;line-height:1.6;font-size:12px;color:var(--dim)}
+
+/* algorithm blocks */
+.algos{display:grid;grid-template-columns:1fr 1fr;gap:0 56px}
+.algo{padding:26px 0;border-top:1px solid var(--line)}
+.algo h4{font:400 14px var(--mono);color:#fff;margin:0 0 10px;letter-spacing:.02em}
+.algo h4 span{color:var(--grey);margin-left:10px}
+.algo p{font-size:16px;color:#bbb;margin:0 0 10px}
+code,.eq{font-family:var(--mono);font-size:13.5px;color:var(--cyan)}
+.eq{display:block;margin:10px 0 12px;padding:12px 14px;border-left:1px solid var(--dim);background:#050505;white-space:pre-wrap}
+
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);margin:40px 0}
+.stat{background:#000;padding:22px 18px}
+.stat b{display:block;font-weight:400;font-size:26px;color:#fff;margin-bottom:6px}
+.stat span{font-size:13px;color:var(--grey);line-height:1.45;display:block}
+
+footer{border-top:1px solid var(--line);padding:60px 0 90px;font:13px var(--mono);color:var(--grey)}
+
+/* inspiration */
+p.big{font-size:22px;line-height:1.55;color:#eee}
+.insp{display:grid;grid-template-columns:150px 1fr;gap:30px;padding:56px 0 0}
+.insp .when{font-family:var(--mono);font-size:12px;color:var(--grey);padding-top:6px}
+.insp .when b{display:block;color:#fff;font:300 28px "Hanken Grotesk";margin-bottom:6px}
+.insp em,.answers em{color:#fff;font-style:italic}
+img.inv{filter:invert(1);background:transparent}
+table.answers td:first-child{width:30%}
+ol.graveyard{font-family:var(--mono);font-size:14px;padding-left:24px;margin:0;color:var(--dim);max-width:820px}
+ol.graveyard li{padding:10px 0;border-bottom:1px solid var(--line);line-height:1.55}
+ol.graveyard s{text-decoration-color:var(--dim)}
+ol.graveyard li.alive{color:#fff}
+.refs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 40px}
+.refs p{font-size:15px;color:#bbb;margin:0 0 8px;line-height:1.5}
+.refs .label{margin:22px 0 10px}
+@media (max-width:820px){.insp{grid-template-columns:1fr;gap:6px}.refs{grid-template-columns:1fr}p.big{font-size:19px}}
+
+/* mapping table with clips */
+table.maps td:first-child{width:22%}
+table.maps td:nth-child(2){padding-right:24px}
+table.maps td:last-child{width:300px;padding-right:0;position:relative}
+table.maps video{display:block;width:100%;aspect-ratio:16/9;background:#000;border:1px solid var(--line)}
+table.maps td:last-child span{position:absolute;right:8px;top:20px;font:11px var(--mono);color:var(--dim)}
+.clipnote{font:12px/1.6 var(--mono);color:var(--dim);margin:6px 0 0}
+figure.inline{margin:6px 0 26px;max-width:520px}
+@media (max-width:820px){table.maps tr{display:grid;grid-template-columns:1fr 2fr}table.maps td,table.maps td:first-child{width:auto}table.maps td:last-child{grid-column:1/-1;width:auto;border-top:0;padding-top:0}table.maps th:last-child{display:none}}
+
+/* lightbox */
+#lb{position:fixed;inset:0;background:rgba(0,0,0,.95);display:none;align-items:center;justify-content:center;z-index:20;cursor:zoom-out;padding:30px}
+#lb.on{display:flex}
+#lb img{max-width:100%;max-height:100%}
+
+@media (max-width:820px){
+  body{font-size:17px}
+  section{padding:80px 0}
+  .g2,.g3,.algos,.demo{grid-template-columns:1fr}
+  .chapter{grid-template-columns:1fr;gap:6px}
+  .stats{grid-template-columns:1fr 1fr}
+  h2{font-size:32px}
+  .hero .lede{font-size:21px}
+}
+</style>
+</head>
+<body>
+
+<nav><div class="wrap">
+  <a class="home" href="#top">branches / about</a>
+  <a href="#experience">the piece</a>
+  <a href="#inspiration">inspiration</a>
+  <a href="#process">process</a>
+  <a href="#rule">the rule</a>
+  <a href="#how">how it works</a>
+  <a href="#testing">testing</a>
+  <a href="../">try it →</a>
+</div></nav>
+
+<header class="hero" id="top"><div class="wrap">
+  <span class="label">interactive installation · touchdesigner · web</span>
+  <h1>Branches</h1>
+  <p class="lede">Explore the relationship between sound, movement, and fractal geometry through this interactive installation. Use vocal expression and bodily movement to create and deconstruct a virtual forest governed purely by mathematical rules.</p>
+  <div class="meta"><span>December 2026</span><span>Creative Coding as Research Practice</span></div>
+  <a class="btn" href="../">try it in your browser</a>
+</div></header>
+
+<!-- ================================================================== THE PIECE -->
+<section id="experience"><div class="wrap">
+  <span class="label">the piece</span>
+  <h2>Your body and voice are the only controls.</h2>
+  <div class="prose">
+    <p>In its complete final installation form, Branches is projected in front of the visitor. The computer containing the camera and microphone is set up behind the visitor so as to not distract from the process while capturing movement and sound. No instructions are displayed beyond stepping out of view while the camera calibrates to the empty room. All other aspects are meant to be discovered by playing: you (hopefully) find out that a hum plants something, that a high note grows a different tree than a low one, and that walking in silence causes the trees to retreat.</p>
+    <p>Every tree is drawn by the same recursive branching rule. Nothing is a stored image; the rule’s inputs come from you, the moment the tree is planted.</p>
+  </div>
+  <table class="maps">
+    <tr><th>you</th><th>the forest</th><th></th></tr>
+    <tr><td>sing, hum, or talk</td><td>a tree grows where you stand</td><td><video src="vid/sing.mp4" poster="vid/sing.jpg" muted loop playsinline preload="none"></video><span>3×</span></td></tr>
+    <tr><td>pitch</td><td>species: low voices grow broad, open trees with rounded canopies; high voices grow narrow steeples with fern-like branches</td><td><video src="vid/pitch.mp4" poster="vid/pitch.jpg" muted loop playsinline preload="none"></video><span>4×</span></td></tr>
+    <tr><td>volume</td><td>size: quiet voices grow shrubs; loud voices grow trees reaching the top of the projection</td><td><video src="vid/volume.mp4" poster="vid/volume.jpg" muted loop playsinline preload="none"></video><span>4×</span></td></tr>
+    <tr><td>crouching</td><td>trunk thickness, measured against your own standing height</td><td><video src="vid/crouch.mp4" poster="vid/crouch.jpg" muted loop playsinline preload="none"></video><span>4×</span></td></tr>
+    <tr><td>moving while singing</td><td>growth speed: walking faster grows trees faster</td><td><video src="vid/move.mp4" poster="vid/move.jpg" muted loop playsinline preload="none"></video><span>3×</span></td></tr>
+    <tr><td>moving in silence</td><td>erasure: branches near you retract</td><td><video src="vid/erase.mp4" poster="vid/erase.jpg" muted loop playsinline preload="none"></video><span>1×</span></td></tr>
+    <tr><td>standing at the edge</td><td>the world scrolls</td><td><video src="vid/edge.mp4" poster="vid/edge.jpg" muted loop playsinline preload="none"></video><span>1×</span></td></tr>
+    <tr><td>leaving for 30 s</td><td>the forest resets for the next visitor</td><td><video src="vid/leave.mp4" poster="vid/leave.jpg" muted loop playsinline preload="none"></video><span>8×</span></td></tr>
+  </table>
+  <p class="clipnote">Clips: the browser version with a synthetic visitor. The grey block is the silhouette as the camera sees it; the number is how much each clip is sped up.</p>
+  <div class="grid g2">
+    <figure class="wide"><img class="zoom" src="img/24_td_refine2_forest.jpg" alt="A wide black forest of white line trees of many species" loading="lazy">
+      <figcaption><b>A grown forest.</b> Low and high voices side by side. Rendered by the TouchDesigner build.</figcaption></figure>
+    <figure><img class="zoom" src="img/26_r26_erasing.jpg" alt="Trees partly retracted where a body passed" loading="lazy">
+      <figcaption><b>Silent erasure.</b> Where the visitor walked without singing, branches retracted.</figcaption></figure>
+    <figure><img class="zoom" src="img/21_species2.jpg" alt="A row of trees from low to high pitch" loading="lazy">
+      <figcaption><b>Pitch as species.</b> The same rule at increasing pitch.</figcaption></figure>
+  </div>
+</div></section>
+
+<!-- ================================================================== INSPIRATION -->
+<section id="inspiration"><div class="wrap">
+  <span class="label">inspiration</span>
+  <h2>Sound, space, and feeling.</h2>
+  <div class="prose">
+    <p class="big">Branches is where a semester full of questions ended up. It started with clocks, drawings, and a speaker full of water. Each time a question was crossed out and replaced, it was not erased but rather informed the next pathway. This is the journey, and the people and works that pushed it along.</p>
+  </div>
+
+  <!-- i -->
+  <div class="insp">
+    <div class="when"><b>i</b>back to the very beginning</div>
+    <div class="prose">
+      <figure class="inline"><img class="zoom" src="img/z_me_2013.jpg" alt="A class of children in safety goggles standing behind a bridge of stacked wooden planks" loading="lazy">
+        <figcaption>Me, around 2013.</figcaption></figure>
+      <p>When I was little, I loved science and learning about how the world worked: science experiment kits, nature documentaries, you name it. My older brother Caleb was a huge inspiration to me. He became a Cooper Union student while I was still in elementary school.</p>
+      <figure class="inline"><img class="zoom" src="img/z_about_the_author.jpg" alt="A handwritten 'About the Author' page beside a photo of me as a child with my older brother" loading="lazy">
+        <figcaption>The “about the author” page of a book I wrote in fifth grade: I planned to be an engineer, just like my older brother.</figcaption></figure>
+      <p>So, of course, I also went to Cooper for electrical engineering. It was not what I expected. I came because I loved experimenting and making things, and somewhere inside all of my coursework, I realized that I had lost all of those interests. They only came back when I finally had room for electives, and Professor Keene pointed me to an independent study in creative coding with Char Stiles.</p>
+      <p>Given space to think about what I’d lost, I found that I missed learning about <em>music</em> the most. But I still wanted to connect it to science and code. The combination of the physics of sound, the way music makes us feel, and computation as a means to make things, is the root everything else grows from.</p>
+    </div>
+  </div>
+
+  <!-- ii -->
+  <div class="insp">
+    <div class="when"><b>ii</b>a clock that’s not a clock</div>
+    <div class="prose">
+      <p>The first idea came from a Data Visualization assignment: <em>make a clock that isn’t a clock.</em> Clocks measure time objectively, but that isn’t how we live through it. Isabel Meirelles, in <em>Design for Information</em>, separates measured time from time perceived — the kind we mean when we say “the day was too long.” Inspired by this thought, I wanted a computational representation of subjective experience instead of an objective measurement.</p>
+      <p>Looking at Jussi Ängeslevä’s <em>Last Clock</em>, a video clock that continuously records and layers the footage into concentric rings, time becomes a visible accumulation of the people who passed through it. I wanted to move this idea from visuals to auditory effects, while preserving the concepts tied to surveillance.</p>
+      <p>My research question became: <em>how can interactive sound change our experience or awareness of time passing?</em> The list of things to explore was: repetition, rhythm, delay, layering, sounds that change over time, and whether sound can make us notice time differently.</p>
+      <p>Vanessa Li’s <em>Superposition: Sound studies in space and time</em> is a sound installation where you move through space to hear different “moments” of sound. This adds to the idea that time is not a line but rather a place that you can navigate.</p>
+    </div>
+  </div>
+
+  <!-- iii -->
+  <div class="insp">
+    <div class="when"><b>iii</b>the body is a clock</div>
+    <div class="prose">
+      <p>Our “bad ideas” assignment shook out more of what I actually cared about: messing with people, biological processes, and how the body keeps time. The question shifted: <em>how can interactive sound change or confirm our own or other people’s bodily experience, or situational awareness, of time passing?</em></p>
+      <p>The references from this stage are about bodies made perceptible. Rafael Lozano-Hemmer’s <em>Pulse Room</em> turns each visitor’s heartbeat into the flicker of a light bulb, and keeps it there, along with the earlier visitors’ pulses. Isabella Martin’s <em>Body Clocks</em> brought an artist into a circadian rhythm lab, while Anna Ridler’s <em>Circadian Nocturne</em> animates night-blooming plants. Ars Electronica’s <em>Art and AI</em> collection included <em>Circadian Bloom</em>, and alongside it another surveillance piece, <em>Faces2voices</em>, a reminder that a machine reading your body is never neutral.</p>
+      <p>Olafur Eliasson was another constant throughout my research. <em>Your strange certainty still kept</em> (1996), water droplets frozen mid-fall by strobe light, and <em>Din blinde passager</em> (2010), a corridor with dense fog, make you aware of your own perception while you are inside it. His exhibitions feel mystical and slightly confusing, yet everything you need to understand them is discovered just by being there.</p>
+    </div>
+  </div>
+
+  <!-- iv -->
+  <div class="insp">
+    <div class="when"><b>iv</b>stretching a moment</div>
+    <div class="prose">
+      <p>The first full project proposal asked: <em>how can an interactive audiovisual system let people experience time as something they can physically stretch, hold, and revisit?</em> Your body would become the way you move through a musical phrase. Moving your hands apart would let the phrase unfold or repeat, etc.</p>
+      <p>Goals from this proposal stayed fixed to the end. First, I wanted visitors to arrive knowing nothing about the concept, and I wanted them to leave having felt that a movement can become an experience. The exhibition form was set as well: a dim room, a computer, a webcam, a projection, one person at a time.</p>
+    </div>
+  </div>
+
+  <!-- v -->
+  <div class="insp">
+    <div class="when"><b>v</b>drawing, sound, and moving light</div>
+    <div class="prose">
+      <p>The next version of the question: <em>how can interactive art make internal experiences perceptible by translating them between mediums (drawing, sound, and moving light), and how might this change our bodily awareness of time passing?</em> Visitors could draw on a digital canvas and hear it become music. Color, opacity, and stroke width would map to layering, dynamics, etc. What I wrote about the audience then is still at the heart of Branches: I wanted them to externalize something they were feeling.</p>
+      <p>The references were tools that translate between senses: Google Arts &amp; Culture’s <em>Paint With Music</em>, where a brushstroke becomes a melody; <em>Patatap</em>, where every key is a sound and a shape; <em>Music Mouse</em>, Laurie Spiegel’s 1980s “intelligent instrument,” rebuilt for the browser; Jason Sigal’s workshop on visualising music with p5.js and the Web Audio API. Going the other way, Katalin Ladik’s <em>Balkan Folk Song</em> scores (1973) are drawings made to be sung. And for look and feel, Olafur Eliasson again: a piece about play shouldn’t look like it was made for elementary schoolers. It should look elegant and intentional.</p>
+      <p><a href="https://github.com/isabelzulawski/inkling"><em>Inkling</em></a> was my first try at executing a piece like this.</p>
+    </div>
+  </div>
+
+  <!-- vi -->
+  <div class="insp">
+    <div class="when"><b>vi</b>making the invisible visible</div>
+    <div class="prose">
+      <p>By the midpoint, which I titled <em>sound, space, &amp; feeling</em>, the project had majorly turned toward a physical approach. The thought of a more tangible output naively steered me away from my original investigations. Cymatics shows that sound already draws naturally: sand on a vibrating Chladni plate settles into the plate’s nodal lines, a single water droplet shaken at one of its resonant frequencies produces star-like patterns, and every frequency produces its own geometry. The question slightly adapted: <em>how can interactive art make invisible physical phenomena perceptible by translating sound into movement and light, and how might this change our sensory experience and awareness of the world around us?</em></p>
+      <p>The plan was a speaker with a shallow pool of water (or sand) on top, frequency and amplitude controlled from a simple interface, and a light shining through the rippling surface to throw the patterns onto a wall. CMU’s <em>Seeing the Wubs</em> and Jonas Wolter’s <em>Tides</em> used similar setups so, although on a whim and different than my original direction, this felt promising to me. I soldered the amplifier connections and got the chain from the computer to the speaker working, and began testing different mediums: water versus sand, foil versus cling wrap, real Chladni plates versus a DIY setup.</p>
+    </div>
+  </div>
+  <div class="grid g2" style="margin-top:34px">
+    <figure><img class="zoom inv" src="img/y_plan_sketch.jpg" alt="Hand-drawn plan: laptop interface controlling a speaker with water on top, a light source shining onto it and a projection on the wall" loading="lazy">
+      <figcaption><b>The midpoint plan.</b></figcaption></figure>
+    <figure><img class="zoom" src="img/y_prototype.jpg" alt="Laptop running a tone generator, wired through a breadboard amplifier to a bare speaker, with a multimeter" loading="lazy">
+      <figcaption><b>The start of the cymatics prototype.</b></figcaption></figure>
+  </div>
+  <div class="insp" style="padding-top:34px">
+    <div class="when"></div>
+    <div class="prose">
+      <p>The more I experimented, the more frustrating the cymatic experiment became. The frequencies were irritating, and patterns were difficult to reproduce, even with real Chladni plates. I found myself banging my head against the wall trying to debug trivial issues, which increasingly pulled me away from my original research question.</p>
+    </div>
+  </div>
+
+  <!-- vii -->
+  <div class="insp">
+    <div class="when"><b>vii</b>growth</div>
+    <div class="prose">
+      <p>I challenged myself to keep my research question, but come at it from a completely different angle. Again: <em>how can interactive art make invisible physical phenomena perceptible by translating sound into movement and light, and how might this change our sensory experience and awareness of the world around us?</em> But, tying back to my original explorations, what if the physical component is our own body?</p>
+      <p>Christa Sommerer and Laurent Mignonneau’s <em>Interactive Plant Growing</em> (1992) let visitors grow virtual plants on a screen by touching or approaching real ones. The body’s contact with something living becomes growth. Writing on <em>fractal music</em> argues that some of what we enjoy in music is self-similarity, the same structure repeating at every scale, which is exactly what a recursive tree is. I actually found Jesse Fischer’s <em>Enchanted Fractal Forest</em> after my initial implementation, but it was fruitful to see how he explored a similar relationship between fractal geometry, sound, and human movement through a different set of interaction rules.</p>
+      <p>The fractal structures are generated through recursive branching, in which each branch produces smaller branches according to a shared set of mathematical rules. Parameters such as branching angle, length, curvature, and recursion depth determine the resulting form. By varying these parameters, the same underlying algorithm can generate a diverse range of botanical structures. Growth occurs through successive generations of branches, while erasure reverses this process, causing branches to retract toward their parent branches. Branches shows its silhouette pixels and live statistics: you see the forest, and you also see how the computer is seeing you.</p>
+    </div>
+  </div>
+
+  <h3>Research question graveyard</h3>
+  <ol class="graveyard">
+    <li><s>How can interactive sound change our experiences or awareness of time passing?</s></li>
+    <li><s>How can interactive sound change or confirm our own or others’ bodily experiences or situational awareness of time passing?</s></li>
+    <li><s>How can an interactive audiovisual system let people experience time as something they can physically stretch, hold, and revisit?</s></li>
+    <li><s>How can interactive art make internal experiences perceptible by translating them between mediums (drawing, sound, and moving light), and how might this change our bodily awareness of time passing?</s></li>
+    <li class="alive">How can interactive art make invisible physical phenomena perceptible by translating sound into movement and light, and how might this change our sensory experience and awareness of the world around us?</li>
+  </ol>
+
+  <h3>References</h3>
+  <div class="refs">
+    <div><span class="label">time</span>
+      <p>Isabel Meirelles, <em>Design for Information</em></p>
+      <p>Jussi Ängeslevä, <em>Last Clock</em></p>
+      <p>Vanessa Li, <em>Superposition: Sound studies in space and time</em></p></div>
+    <div><span class="label">the body</span>
+      <p>Rafael Lozano-Hemmer, <a href="https://www.lozano-hemmer.com/pulse_room.php"><em>Pulse Room</em></a></p>
+      <p>Isabella Martin &amp; CBMR, <a href="https://cbmr.ku.dk/news/2023/an-artist-re-imagines-of-the-science-of-circadian-rhythms-in-body-clocks/"><em>Body Clocks</em></a></p>
+      <p>Anna Ridler, <a href="https://annaridler.com/works/circadian-nocturne?filter=year&amp;group=2023"><em>Circadian Nocturne</em></a> (2023)</p>
+      <p>Ars Electronica, <a href="https://ars.electronica.art/newdigitaldeal/files/2021/08/artandai.pdf"><em>Art and AI</em></a>: <em>Circadian Bloom</em>, <em>Faces2voices</em></p></div>
+    <div><span class="label">perception</span>
+      <p>Olafur Eliasson, <a href="https://olafureliasson.net/artwork/your-strange-certainty-still-kept-1996/"><em>Your strange certainty still kept</em></a> (1996)</p>
+      <p>Olafur Eliasson, <a href="https://olafureliasson.net/artwork/din-blinde-passager-2010"><em>Din blinde passager</em></a> (2010)</p></div>
+    <div><span class="label">translation</span>
+      <p>Google Arts &amp; Culture, <em>Paint With Music</em></p>
+      <p><a href="https://patatap.com/">Patatap</a></p>
+      <p>Laurie Spiegel, <a href="https://teropa.info/musicmouse/"><em>Music Mouse</em></a> (browser version)</p>
+      <p>Jason Sigal, <a href="https://therewasaguy.github.io/p5-music-viz/">Visualizing Music with p5.js</a></p>
+      <p>Katalin Ladik, <em>Balkan Folk Song No. 3</em> and <em>No. 4</em> (1973)</p>
+      <p>Isabel Zulawski, <a href="https://github.com/isabelzulawski/inkling"><em>Inkling</em></a></p></div>
+    <div><span class="label">cymatics</span>
+      <p>Chladni plates; cymatics in water and water droplets</p>
+      <p><a href="https://courses.ideate.cmu.edu/62-362/f2019/seeing-the-wubs"><em>Seeing the Wubs</em></a>, CMU</p>
+      <p>Jonas Wolter, <a href="https://www.jonaswolter.ch/work/tides"><em>Tides</em></a></p></div>
+    <div><span class="label">growth</span>
+      <p>Christa Sommerer &amp; Laurent Mignonneau, <em>Interactive Plant Growing</em> (1992)</p>
+      <p><em>Fractal music</em></p>
+      <p>Jesse Fischer, <em>Enchanted Fractal Forest</em></p></div>
+  </div>
+</div></section>
+
+<!-- ================================================================== PROCESS -->
+<section id="process"><div class="wrap">
+  <span class="label">process</span>
+  <h2>Drawing trees to listening forests.</h2>
+  <div class="prose"><p>Once the idea turned to growth, the execution began as an exercise in drawing trees with mathematics only, moving step by step from illustration to a live system.</p></div>
+
+  <div class="chapter">
+    <div class="when"><b>I</b>trees from equations</div>
+    <div>
+      <div class="prose"><p>Branches and roots are cubic Bézier centre-lines with tapered offsets; every leaf is a small curve, <code>y = ±0.22·L·sin(πt)^0.9</code>, rotated onto its twig. A tree-of-life, then weeping willows, explored how much character a few parameters and a random seed could give.</p></div>
+      <div class="grid g3">
+        <figure><img class="zoom" src="img/01_tree_math.jpg" alt="Sheet of tree construction diagrams" loading="lazy"><figcaption>Construction sheet.</figcaption></figure>
+        <figure><img class="zoom" src="img/02_tree_of_life_seed1.jpg" alt="Tree of life with roots" loading="lazy"><figcaption>Tree of life.</figcaption></figure>
+        <figure><img class="zoom" src="img/04_weeping_willow_seed1.jpg" alt="Weeping willow" loading="lazy"><figcaption>Weeping willow.</figcaption></figure>
+        <figure><img class="zoom" src="img/05_willow_emblem_seed1.jpg" alt="Willow emblem" loading="lazy"><figcaption>Willow emblem.</figcaption></figure>
+        <figure><img class="zoom" src="img/06_willow_simple_seed1.jpg" alt="Simplified willow" loading="lazy"><figcaption>Simplified willow.</figcaption></figure>
+        <figure><img class="zoom" src="img/03_forest_with_tree_of_life.jpg" alt="Dark forest with the tree of life" loading="lazy"><figcaption>First attempt at placing the tree in a forest.</figcaption></figure>
+      </div>
+    </div>
+  </div>
+
+  <div class="chapter">
+    <div class="when"><b>II</b>scenes &amp; generative plants</div>
+    <div>
+      <div class="prose"><p>The emblems were originally combined into scenes with generative plants, which were not retained. I stripped the color and began refining individual trees.</p></div>
+      <div class="grid g3">
+        <figure><img class="zoom" src="img/08_showcase.jpg" alt="Tree of life and willow on green" loading="lazy"><figcaption>Two trees together.</figcaption></figure>
+        <figure><img class="zoom" src="img/09_understory.jpg" alt="Understory plant studies" loading="lazy"><figcaption>Experimenting with ferns, grasses, flowers, fungi.</figcaption></figure>
+        <figure><img class="zoom" src="img/10_showcase_planted.jpg" alt="Planted scene" loading="lazy"><figcaption>Adding the ferns, grasses, flowers, fungi.</figcaption></figure>
+        <figure><img class="zoom" src="img/11_bg_golden_hills.jpg" alt="Golden hills background" loading="lazy"><figcaption>Background study.</figcaption></figure>
+        <figure><img class="zoom" src="img/13_fine_line_scene.jpg" alt="Fine line scene" loading="lazy"><figcaption>Using fine lines with color removed.</figcaption></figure>
+        <figure><img class="zoom" src="img/14_lsystem_scene.jpg" alt="L-system scene" loading="lazy"><figcaption>L-system meadow.</figcaption></figure>
+      </div>
+    </div>
+  </div>
+
+  <div class="chapter">
+    <div class="when"><b>III</b>the interactive forest</div>
+    <div>
+      <div class="prose"><p>The forest moved into TouchDesigner and became a live system: a microphone and camera feed one simulation step per frame, and every tree is generated on the spot from a visitor’s voice.</p></div>
+      <div class="grid g2">
+        <figure class="wide"><img class="zoom" src="img/15_td_contact_sheet.jpg" alt="Contact sheet of test scenarios" loading="lazy"><figcaption>First TouchDesigner build.</figcaption></figure>
+        <figure><img class="zoom" src="img/16_td_pitch.jpg" alt="Low and high pitch trees" loading="lazy"><figcaption>Low pitch versus high pitch.</figcaption></figure>
+        <figure><img class="zoom" src="img/20_td_refine_erasing.jpg" alt="Erasing in progress" loading="lazy"><figcaption>Erasure in progress, with a fading trace (later removed).</figcaption></figure>
+      </div>
+    </div>
+  </div>
+
+  <div class="chapter">
+    <div class="when"><b>IV</b>immersion</div>
+    <div>
+      <div class="prose"><p>The forest grew larger, deeper, and denser.</p></div>
+      <div class="grid g2">
+        <figure><img class="zoom" src="img/18_species.jpg" alt="Species from low to high" loading="lazy"><figcaption>Stronger species contrast.</figcaption></figure>
+        <figure><img class="zoom" src="img/19_td_refine_mature.jpg" alt="Mature forest" loading="lazy"><figcaption>A mature forest with layers.</figcaption></figure>
+      </div>
+      <div class="prose" style="margin-top:40px"><p>Testing and calibration was an extensive process of replaying videos to find what failed.</p></div>
+      <div class="grid g3" style="margin-top:20px">
+        <figure><img class="zoom" src="img/22_giant.jpg" alt="A giant tree" loading="lazy"><figcaption>Loud voices occasionally grow past the frame.</figcaption></figure>
+        <figure><img class="zoom" src="img/x_links_off.jpg" alt="Roots not connected" loading="lazy"><figcaption>Roots, connections off.</figcaption></figure>
+        <figure><img class="zoom" src="img/x_links_on.jpg" alt="Roots connected" loading="lazy"><figcaption>Roots, connections on.</figcaption></figure>
+      </div>
+    </div>
+  </div>
+
+  <div class="chapter">
+    <div class="when"><b>V</b>branches on the web</div>
+    <div>
+      <div class="prose"><p>To let anyone try it, the whole system was ported line by line from Python to JavaScript and runs in the browser with WebGL. Replaying the recorded session through both versions gives identical results. A mouse mode lets people without a camera play with a synthetic voice and body.</p>
+      <a class="btn" href="../">open branches</a></div>
+    </div>
+  </div>
+</div></section>
+
+<!-- ================================================================== THE RULE (interactive) -->
+<section id="rule"><div class="wrap">
+  <span class="label">the rule</span>
+  <h2>One recursive rule, three inputs.</h2>
+  <div class="prose"><p>This is the generator from the piece, running here. Move the sliders the way a voice and body would, then erase it to watch the growth run backward: a branch can only shorten to where its last visible child is attached, so the tree retracts into itself in reverse order.</p></div>
+  <div class="demo">
+    <canvas id="tree" aria-label="A tree generated by the Branches rule"></canvas>
+    <div class="ctrl">
+      <label><span>pitch <i id="vp">0.50</i></span><input id="p" type="range" min="0" max="1" step="0.01" value="0.5"></label>
+      <label><span>loudness <i id="vl">0.60</i></span><input id="l" type="range" min="0" max="1" step="0.01" value="0.6"></label>
+      <label><span>crouch <i id="vc">0.00</i></span><input id="c" type="range" min="0" max="1" step="0.01" value="0"></label>
+      <div class="row"><button id="grow">grow</button><button id="erase">erase</button><button id="seed">new seed</button></div>
+      <p class="note" id="info"></p>
+    </div>
+  </div>
+</div></section>
+
+<!-- ================================================================== HOW IT WORKS -->
+<section id="how"><div class="wrap">
+  <span class="label">how it works</span>
+  <h2>Listening, seeing, growing, retracting.</h2>
+  <div class="prose"><p>Every frame the system reads one window of audio and one small camera frame, updates its estimate of the visitor, and advances the forest by one step. All of it is plain code, the same in TouchDesigner (Python + GLSL) and in the browser (JavaScript + WebGL2).</p></div>
+  <div class="algos">
+    <div class="algo"><h4>pitch <span>YIN</span></h4>
+      <p>The fundamental frequency is found with the YIN algorithm on a 2048-sample window. The difference function is normalised by its running mean; the first dip below 0.2 is refined with a parabola.</p>
+      <span class="eq">d(τ) = Σ (xⱼ − xⱼ₊τ)²
+d′(τ) = d(τ) · τ / Σ d(1..τ)
+confidence = 1 − d′(τ*)</span>
+      <p>Octave jumps are ignored unless they persist for 0.15 s. Pitch is mapped on a log scale over 120–400 Hz, and a new tree takes the median of the last half second, so a glitch can't set its species.</p></div>
+    <div class="algo"><h4>loudness <span>adaptive gate</span></h4>
+      <p>An envelope (15 ms attack, 120 ms release) follows the level in dB. A noise floor tracks the room while it is quiet; the gate opens 9 dB above it and closes 4 dB lower. This fixed a gate that once stayed open for 24 s of silence.</p>
+      <span class="eq">loudness = (env − (floor + offset)) / range</span>
+      <p>A breath between phrases is not silence: erasure begins only after 0.8 s without voice.</p></div>
+    <div class="algo"><h4>silhouette <span>background model</span></h4>
+      <p>The camera image is reduced to 128 × 72. During calibration the system learns the empty room and, per pixel, how noisy it is. Each frame is compared by colour and texture, corrected for exposure, cleaned with a 3 × 3 majority filter and hysteresis, and only the largest body is kept.</p>
+      <span class="eq">S = mean_c |C − B| + w · |∇L(C) − ∇L(B)|
+foreground  ⇔  S > sens + m + k·s</span></div>
+    <div class="algo"><h4>crouch <span>distance-invariant</span></h4>
+      <p>A laptop camera rarely sees feet, so walking away and crouching both make you shorter in the frame. The fix compares your height to the width of your own head, which shrinks with distance but not with crouching.</p>
+      <span class="eq">r = (top − foot) / w_head
+crouch = clamp((1 − r / r_standing − dead) / sens)</span>
+      <p>On the recording: standing 5.19 ± 0.18 at every distance, crouching 3.50.</p></div>
+    <div class="algo"><h4>growth <span>the branching rule</span></h4>
+      <p>Each branch ends in a fork (two children at ±angle) or an apex continuing the axis, and carries alternating side shoots along its length. Pitch moves every parameter at once: angle 48° → 14°, depth 8 → 10, side shoots 0 → 5. Branches are curved arcs with a slight pull toward vertical.</p>
+      <span class="eq">h(s) = h₀ + b·s + c·s²     (heading along a branch)</span></div>
+    <div class="algo"><h4>thickness <span>pipe model</span></h4>
+      <p>Branch widths follow Leonardo's rule: the cross-sections of the children together equal the parent's. Each branch also tapers along its length.</p>
+      <span class="eq">w_parent^D = Σ w_child^D,   D = 2.3</span></div>
+    <div class="algo"><h4>unfolding &amp; retraction</h4>
+      <p>Every branch stores a growth value g ∈ [0, 1]; a child starts only after its parent has passed its attachment point. Erasure is pressure from the body, falling off with distance and inherited by descendants:</p>
+      <span class="eq">p = clip(1 − d/R, 0, 1)^falloff
+p_child = max(p_child, 0.85 · p_parent)</span>
+      <p>A branch may not shorten below the attachment of any visible child or root connection, so the tree unfolds in reverse. Erased wood stays erased.</p></div>
+    <div class="algo"><h4>roots <span>one soil</span></h4>
+      <p>Roots are the same rule mirrored below the ground line. While someone sings, a root tip near a neighbour's root grows a connection shaped as a sagging quadratic Bézier:</p>
+      <span class="eq">P(t) = (1−t)²P₀ + 2(1−t)t·P₁ + t²P₂</span></div>
+    <div class="algo"><h4>rendering</h4>
+      <p>Each branch is split into three segments of its arc and drawn as an instanced, anti-aliased tapered capsule on the GPU, white on black. Up to 131 072 segments per frame; lines thinner than a pixel fade rather than flicker.</p></div>
+    <div class="algo"><h4>world</h4>
+      <p>Trees live in a world five screens wide. Standing in the outer 15 % of the frame scrolls it; every position is converted to world coordinates, so scrolling never counts as movement and a returning visitor finds identical trees.</p></div>
+  </div>
+</div></section>
+
+<!-- ================================================================== TESTING -->
+<section id="testing"><div class="wrap">
+  <span class="label">testing</span>
+  <h2>Used synthetic visitors and a real room.</h2>
+  <div class="prose"><p>Since an installation is hard to test by standing in front of it, every mapping was checked with a synthetic voice and body running through the same code, then against a recorded session of the real room.</p></div>
+  <div class="stats">
+    <div class="stat"><b>35</b><span>automated interaction checks in the TouchDesigner version, all passing</span></div>
+    <div class="stat"><b>&lt;1 cent</b><span>pitch error on sine, sawtooth and vowel-like tones, 82–659 Hz</span></div>
+    <div class="stat"><b>1.000</b><span>correlation between the Python and JavaScript versions on the 6,600-frame recording</span></div>
+    <div class="stat"><b>60 fps</b><span>with 14 trees and 8,000 branches; ~2 ms per frame in the browser</span></div>
+  </div>
+  <h3>Limitations</h3>
+  <div class="prose"><p>Two people in view are treated as one (the larger silhouette wins, and any voice counts). The background model assumes a fixed camera and steady light, so it re-calibrates if either changes. A sudden constant noise, like a fan switching on, briefly reads as a voice until the gate adapts.</p></div>
+</div></section>
+
+<footer><div class="wrap">
+  <p>Branches · 2026 · Isabel Zulawski</p>
+  <p><a href="../">try branches</a> &nbsp;·&nbsp; <a href="https://github.com/isabelzulawski/fractal-forest">source</a></p>
+</div></footer>
+
+<div id="lb"><img alt=""></div>
+
+<script src="../forest-core.js"></script>
+<script>
+// lightbox
+const lb = document.getElementById('lb');
+document.querySelectorAll('img.zoom').forEach(im => im.onclick = () => { lb.firstElementChild.src = im.src; lb.firstElementChild.alt = im.alt; lb.classList.add('on'); });
+lb.onclick = () => lb.classList.remove('on');
+addEventListener('keydown', e => { if (e.key === 'Escape') lb.classList.remove('on'); });
+
+// clips play while on screen
+const vio = new IntersectionObserver(es => es.forEach(e => { const v = e.target; if (e.isIntersecting) { v.preload = 'auto'; v.play().catch(() => {}); } else v.pause(); }), {threshold: 0.25});
+document.querySelectorAll('table.maps video').forEach(v => vio.observe(v));
+
+// ---- live demo: the piece's own generatePlant, unfolded parent-first and run backward to erase
+const cv = document.getElementById('tree'), ctx = cv.getContext('2d');
+const P = Object.assign({}, FF.DEFAULTS, {giantchance: 0});
+const K = FF.K_SUB;
+let seed = 3, plant, start, dur, tEnd, t = 0, dir = 1, last = 0;
+const $ = id => document.getElementById(id);
+
+function build() {
+  const p = +$('p').value, l = +$('l').value, c = +$('c').value;
+  $('vp').textContent = p.toFixed(2); $('vl').textContent = l.toFixed(2); $('vc').textContent = c.toFixed(2);
+  plant = FF.generatePlant(seed, p, l, c, P, 0);
+  const n = plant.nb, speed = 0.22;                    // world units per second
+  start = new Float64Array(n); dur = new Float64Array(n); tEnd = 0;
+  for (let b = 0; b < n; b++) {                        // parents always precede children
+    dur[b] = plant.L[b] / speed;
+    const pa = plant.parent[b];
+    start[b] = pa < 0 ? (plant.isroot[b] ? 0.25 : 0) : start[pa] + plant.tatt[b] * dur[pa];
+    tEnd = Math.max(tEnd, start[b] + dur[b]);
+  }
+  let roots = 0; for (let b = 0; b < n; b++) roots += plant.isroot[b];
+  $('info').textContent = `${n - roots} branches + ${roots} roots · ${Math.max(...plant.gen)} generations · height ${plant.size.toFixed(2)}`;
+}
+function resize() {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+}
+function draw() {
+  const W = cv.width, H = cv.height, d = devicePixelRatio || 1;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  const u = H * 0.92, gx = W / 2, gy = H * 0.85;       // 1 world unit = 92 % of the canvas height
+  ctx.strokeStyle = '#1c1c1c'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+  const pts = plant.pts, maxg = Math.max(...plant.gen) || 1;
+  ctx.lineCap = 'round';
+  for (let b = 0; b < plant.nb; b++) {
+    const f = Math.min(1, Math.max(0, (t - start[b]) / dur[b]));
+    if (f <= 0) continue;
+    const lum = plant.isroot[b] ? 0.55 : 1 - 0.45 * plant.gen[b] / maxg;
+    const grow = dir > 0 && f < 1 ? 0.35 : 0;
+    const v = Math.round(255 * Math.min(1, lum + grow));
+    ctx.strokeStyle = `rgb(${v},${v},${v})`;
+    let rem = f * plant.L[b];
+    for (let k = 0; k < K && rem > 0; k++) {
+      const i = (b * (K + 1) + k) * 2;
+      const x0 = pts[i], y0 = pts[i + 1], x1 = pts[i + 2], y1 = pts[i + 3];
+      const sl = Math.hypot(x1 - x0, y1 - y0), s = sl > 0 ? Math.min(1, rem / sl) : 1;
+      const w = plant.w0[b] + (plant.w1[b] - plant.w0[b]) * (k + s * 0.5) / K;
+      ctx.lineWidth = Math.max(0.6 * d, w * u * 2);
+      ctx.beginPath(); ctx.moveTo(gx + x0 * u, gy - y0 * u); ctx.lineTo(gx + (x0 + (x1 - x0) * s) * u, gy - (y0 + (y1 - y0) * s) * u); ctx.stroke();
+      rem -= sl;
+    }
+  }
+}
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
+  t = Math.max(0, Math.min(tEnd + 0.6, t + dt * dir * (dir < 0 ? 1.2 : 1)));
+  draw();
+  requestAnimationFrame(loop);
+}
+function regrow() { build(); t = 0; dir = 1; }
+['p', 'l', 'c'].forEach(id => $(id).addEventListener('input', regrow));
+$('grow').onclick = () => { dir = 1; if (t >= tEnd) t = 0; };
+$('erase').onclick = () => { dir = -1; t = Math.min(t, tEnd); };
+$('seed').onclick = () => { seed = Math.floor(Math.random() * 1e6); regrow(); };
+addEventListener('resize', resize);
+resize(); build(); requestAnimationFrame(loop);
+</script>
+</body>
+</html>
