@@ -15,12 +15,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 #sil{pointer-events:none}
 .panel{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.72)}
 .panel[hidden]{display:none}
-.card{max-width:620px;width:100%}
-h1{font-weight:300;font-size:clamp(40px,7vw,64px);line-height:1.05;margin:0 0 12px;letter-spacing:-.01em}
 p{margin:0 0 14px;color:#cfcfcf}
-.how{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:18px 0 22px;padding:0}
-.how dt{color:var(--ink);font-weight:600}
-.how dd{margin:0;color:#bdbdbd}
 .btns{display:flex;flex-wrap:wrap;gap:10px}
 button{font:inherit;font-size:16px;min-height:44px;padding:10px 18px;border-radius:999px;border:1px solid #fff;background:#fff;color:#000;cursor:pointer}
 button.ghost{background:transparent;color:#fff;border-color:#666}
@@ -34,7 +29,10 @@ small,.note{color:var(--dim);font-size:13px}
 #hud b{color:#fff;font-weight:600;display:inline-block;min-width:104px}
 #hud label{display:flex;gap:10px;align-items:center;margin-top:6px}
 #hud input{width:140px;accent-color:#fff}
-#keys{position:fixed;right:12px;bottom:10px;font-size:13px;color:#666;text-align:right}
+.btns{justify-content:center}
+#keys{position:fixed;right:12px;bottom:10px;font-size:13px;color:#666;text-align:right;opacity:0;transition:opacity .4s}
+#keys.show,#keys:hover,#keys:focus-within{opacity:1}
+body.idle{cursor:none}
 #keys button{min-height:32px;padding:4px 12px;font-size:13px;margin-left:6px}
 #meter{position:fixed;left:12px;bottom:12px;width:120px;height:4px;background:#222;border-radius:2px;overflow:hidden}
 #meter i{display:block;height:100%;width:0;background:#fff}
@@ -46,22 +44,9 @@ small,.note{color:var(--dim);font-size:13px}
 <canvas id="sil"></canvas>
 
 <div class="panel" id="intro">
-  <div class="card">
-    <h1>Fractal Forest</h1>
-    <p>A forest that grows from your voice and your body. Every tree is one recursive branching rule, grown forward while you sing and run backward when you move in silence.</p>
-    <dl class="how">
-      <dt>Sing</dt><dd>A tree grows where you stand.</dd>
-      <dt>Pitch</dt><dd>Low voices grow broad, forking trees; high voices grow tall, narrow spires.</dd>
-      <dt>Loudness</dt><dd>Louder makes bigger trees, and sometimes a giant.</dd>
-      <dt>Crouch</dt><dd>Crouching while you sing makes thicker trunks.</dd>
-      <dt>Walk</dt><dd>Walk to the edge of the camera view to travel through the forest.</dd>
-      <dt>Move silently</dt><dd>Branches you touch retract, finest twigs first.</dd>
-    </dl>
-    <div class="btns">
-      <button id="go">Start with camera and microphone</button>
-      <button id="demo" class="ghost">Try with the mouse</button>
-    </div>
-    <p class="note" style="margin-top:16px">Works best on a laptop with the camera still, a plain background and room to step back so your whole body is in view. Nothing is recorded or sent anywhere: everything runs in this browser tab.</p>
+  <div class="btns">
+    <button id="go">Start with camera and microphone</button>
+    <button id="demo" class="ghost">Try with the mouse</button>
   </div>
 </div>
 
@@ -277,6 +262,19 @@ function demoPointer(e) {
   P.testfreq = 120 * Math.pow(400 / 120, Math.min(1, Math.max(0, yv)));
 }
 addEventListener('pointermove', demoPointer);
+// control buttons appear while the mouse moves (or is over them) and fade out after 2 s of stillness
+let keysTimer = null;
+function wake() {
+  if (!mode) return;
+  $('keys').classList.add('show'); document.body.classList.remove('idle');
+  clearTimeout(keysTimer);
+  keysTimer = setTimeout(() => {
+    $('keys').classList.remove('show');
+    if (mode === 'live') document.body.classList.add('idle');
+  }, 2000);
+}
+addEventListener('pointermove', wake);
+addEventListener('pointerdown', wake);
 addEventListener('pointerdown', e => { if (mode === 'demo' && (e.target === silc || e.target === glc)) { demoPointer(e); P.testvoice = 1; } });
 addEventListener('pointerup', () => { if (mode === 'demo') P.testvoice = 0; });
 addEventListener('wheel', e => {
