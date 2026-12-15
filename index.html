@@ -34,32 +34,25 @@ small,.note{color:var(--dim);font-size:13px}
 h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 #intro .btns{position:fixed;left:16px;right:16px;top:var(--by,70%);transition:opacity .4s}
 #intro.leaving .btns{opacity:0}
-/* Pixel buttons. --p is the corner step: every corner is a two-step staircase (clip-path). --b is the border,
-   a 1 px hairline like a single branch stroke. The button itself is the border colour; ::before is the fill,
-   inset by --b and cut with the same staircase. Text is set in the diagnostics font (Andale Mono). */
+/* Branch buttons: a 1 px hairline frame (a single branch stroke) with small twigs grown from its corners by a
+   recursive fork rule (crowns up from the top corners, roots down from the bottom ones), drawn as inline SVG
+   by twig(). Black, in the title outline's grey (0.55) at rest; white fill, white twigs, black text on hover.
+   Text is set in the diagnostics font (Andale Mono). */
 :root{--mono:"Andale Mono","SF Mono",Menlo,Consolas,ui-monospace,monospace}
-.px{--p:4px;--b:1px;--s:polygon(calc(2*var(--p)) 0,calc(100% - 2*var(--p)) 0,calc(100% - 2*var(--p)) var(--p),calc(100% - var(--p)) var(--p),
-    calc(100% - var(--p)) calc(2*var(--p)),100% calc(2*var(--p)),100% calc(100% - 2*var(--p)),calc(100% - var(--p)) calc(100% - 2*var(--p)),
-    calc(100% - var(--p)) calc(100% - var(--p)),calc(100% - 2*var(--p)) calc(100% - var(--p)),calc(100% - 2*var(--p)) 100%,
-    calc(2*var(--p)) 100%,calc(2*var(--p)) calc(100% - var(--p)),var(--p) calc(100% - var(--p)),var(--p) calc(100% - 2*var(--p)),
-    0 calc(100% - 2*var(--p)),0 calc(2*var(--p)),var(--p) calc(2*var(--p)),var(--p) var(--p),calc(2*var(--p)) var(--p));
-  --fill:#fff;--ink:#000;position:relative;isolation:isolate;font-family:var(--mono);font-weight:400;font-size:15px;
-  line-height:1;letter-spacing:0;border:0;border-radius:0;background:#fff;color:var(--ink);clip-path:var(--s);
-  padding:13px 20px;min-height:44px;cursor:pointer}
-.px::before{content:"";position:absolute;inset:var(--b);background:var(--fill);clip-path:var(--s);z-index:-1}
-button.px{color:var(--ink)}
-.px.ghost{--fill:#000;--ink:#fff;background:#fff}
-.px:hover,.px:focus-visible{--fill:#000;--ink:#fff;outline:0}
-.px.ghost:hover,.px.ghost:focus-visible{--fill:#fff;--ink:#000}
-#intro .btns{gap:20px}
-#intro .px{--p:4px;font-size:17px;padding:15px 24px}
-/* start buttons: black, drawn at the title outline's grey (0.55); white fill on hover */
-#intro .px.ghost{background:#8c8c8c;--fill:#000;--ink:#8c8c8c}
-#intro .px.ghost:hover,#intro .px.ghost:focus-visible{background:#fff;--fill:#fff;--ink:#000}
+button.px{--line:#8c8c8c;--fill:#000;--ink:#8c8c8c;position:relative;isolation:isolate;font-family:var(--mono);font-weight:400;
+  font-size:15px;line-height:1;letter-spacing:0;border:0;border-radius:0;background:transparent;color:var(--ink);
+  padding:13px 20px;min-height:44px;cursor:pointer;transition:color .2s}
+button.px:hover,button.px:focus-visible{--line:#fff;--fill:#fff;--ink:#000;outline:0}
+.tw{position:absolute;pointer-events:none;overflow:visible;z-index:-1}
+.tw rect{fill:var(--fill);stroke:var(--line);stroke-width:1;transition:fill .2s,stroke .2s}
+.tw path{fill:none;stroke:var(--line);stroke-linecap:round;transition:stroke .2s}
+#intro .btns{gap:28px}
+#intro .px{font-size:17px;padding:15px 24px}
 #keys{position:fixed;right:12px;bottom:12px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;opacity:0;transition:opacity .4s}
 #keys.show,#keys:hover,#keys:focus-within{opacity:1}
 body.idle{cursor:none}
-#keys .px{--p:3px;font-size:13px;padding:10px 14px;min-height:40px}
+#keys{gap:24px;padding:18px 6px 6px}
+#keys .px{font-size:13px;padding:10px 14px;min-height:40px}
 #hud{font-family:var(--mono);font-size:13px;border:1px solid #fff;border-radius:0;background:#000;color:#fff}
 #hud input{accent-color:#fff}
 #meter{border-radius:0;height:8px;background:#222}
@@ -298,6 +291,51 @@ function leaveTitle() {
 }
 buildTitle();
 
+// ------------------------------------------------------------------ branch buttons
+// Hairline frame + twigs from a tiny recursive fork rule: each branch ends in two children turned by
+// +-(0.4..0.7) rad at 0.68x the length (sometimes a third continuing the axis), with a mild pull toward
+// vertical. Crowns grow up from the top corners (and sometimes the top edge), roots down from the bottom
+// corners. Seeded by the label, so every button keeps its own shape.
+function twig(btn) {
+  const w = btn.offsetWidth, h = btn.offsetHeight;
+  if (!w || !h) return;
+  let seed = 0;
+  for (const ch of btn.textContent) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+  const rng = new FF.RNG(seed + 11), big = h > 46;
+  const M = big ? 34 : 24, D = big ? 4 : 3, L0 = big ? 12.5 : 8.5;
+  const segs = [[], [], [], [], []];
+  const grow = (x, y, a, len, d, up) => {
+    const ex = x + Math.cos(a) * len, ey = y + Math.sin(a) * len;
+    segs[d].push(`M${x.toFixed(1)} ${y.toFixed(1)}L${ex.toFixed(1)} ${ey.toFixed(1)}`);
+    if (d >= D) return;
+    const vert = up ? -Math.PI / 2 : Math.PI / 2, pull = 0.18;
+    const sp = 0.4 + 0.3 * rng.random(), r = 0.68 * (0.85 + 0.3 * rng.random());
+    for (const s of [-1, 1]) {
+      let na = a + s * sp * (0.8 + 0.4 * rng.random());
+      na += (vert - na) * pull * rng.random();
+      grow(ex, ey, na, len * r * (0.85 + 0.3 * rng.random()), d + 1, up);
+    }
+    if (rng.random() < 0.3) grow(ex, ey, a + (rng.random() - 0.5) * 0.3, len * 0.8, d + 1, up);
+  };
+  const x0 = M + 0.5, y0 = M + 0.5, x1 = M + w - 0.5, y1 = M + h - 0.5, deg = Math.PI / 180;
+  const first = rng.random() < 0.5;
+  if (first || rng.random() < 0.6) grow(x0, y0, (-90 - 30 - 20 * rng.random()) * deg, L0 * (0.8 + 0.5 * rng.random()), 0, true);
+  if (!first || rng.random() < 0.6) grow(x1, y0, (-90 + 30 + 20 * rng.random()) * deg, L0 * (0.8 + 0.5 * rng.random()), 0, true);
+  if (rng.random() < 0.55) grow(x0, y1, (90 + 35 + 25 * rng.random()) * deg, L0 * 0.6, 0, false);
+  if (rng.random() < 0.55) grow(x1, y1, (90 - 35 - 25 * rng.random()) * deg, L0 * 0.6, 0, false);
+  if (w > 160 && rng.random() < 0.8) grow(M + w * (0.2 + 0.6 * rng.random()), y0, (-90 + (rng.random() - 0.5) * 30) * deg, L0 * 0.9, 1, true);
+  const widths = [1, 0.85, 0.7, 0.55, 0.45];
+  const paths = segs.map((s, d) => s.length ? `<path stroke-width="${widths[d]}" d="${s.join('')}"/>` : '').join('');
+  let svg = btn.querySelector('svg.tw');
+  if (!svg) { svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'tw'); svg.setAttribute('aria-hidden', 'true'); btn.prepend(svg); }
+  svg.setAttribute('width', w + 2 * M); svg.setAttribute('height', h + 2 * M);
+  svg.style.left = svg.style.top = (-M) + 'px';
+  svg.innerHTML = `<rect x="${x0}" y="${y0}" width="${w - 1}" height="${h - 1}"/>` + paths;
+}
+const twigRO = new ResizeObserver(es => { for (const e of es) twig(e.target); });
+function twigAll(root) { for (const b of root.querySelectorAll('button.px')) { twig(b); twigRO.observe(b); } }
+twigAll($('intro'));
+
 // Diagnostics layer, as in the TouchDesigner version: the silhouette exactly as the erasure sees it
 // (camera columns span the view, foot row on the ground line), sampled at 320 x 180 and drawn as
 // hard-edged pixels at 18 % white, plus the live stats in cyan monospace at the top left of the frame.
@@ -452,6 +490,7 @@ function setupKeys() {
   $('keys').hidden = false; $('meter').hidden = false;
   $('keys').innerHTML = (mode === 'live' ? '<button id="kc" class="px ghost">Recalibrate (C)</button>' : '') +
     '<button id="ks" class="px ghost">Silhouette (S)</button><button id="kd" class="px ghost">Stats (D)</button><button id="kt" class="px ghost">Settings</button><button id="kf" class="px ghost">Fullscreen (F)</button>';
+  twigAll($('keys'));
   if ($('kc')) $('kc').onclick = recalibrate;
   $('ks').onclick = () => { showSil = !showSil; };
   $('kd').onclick = () => { showStats = !showStats; };
