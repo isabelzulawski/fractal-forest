@@ -397,8 +397,8 @@ function recalibrate() {
   calHold = true;
   let n = 5;
   const tick = () => {
-    if (n > 0) { say(String(n)); n--; setTimeout(tick, 1000); }
-    else { calHold = false; forest.vision.calibrate(); say(''); $('bar').hidden = false; }
+    if (n > 0) { say(`Step out of the camera’s view… ${n}`); n--; setTimeout(tick, 1000); }
+    else { calHold = false; forest.vision.calibrate(); say('Learning the empty room — stay out of view'); $('bar').hidden = false; }
   };
   tick();
 }
@@ -498,7 +498,7 @@ function loop(now) {
     const V = forest.vision;
     if (mode === 'live' && !calHold) {
       if (V.calibrating) { calWasOn = true; $('bar').firstElementChild.style.width = (V.calProgress * 100) + '%'; }
-      else if (calWasOn) { calWasOn = false; $('bar').hidden = true; $('msg').hidden = true; }
+      else if (calWasOn) { calWasOn = false; $('bar').hidden = true; say('Ready. Step in.', 3000); }
     }
     $('meter').firstElementChild.style.width = (forest.audio.active ? 15 + 85 * forest.audio.loud : 8 * Math.max(0, Math.min(1, (forest.audio.env - forest.audio.nf) / 9))) + '%';
   }
