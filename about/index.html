@@ -160,19 +160,21 @@ figure.inline{margin:6px 0 26px;max-width:520px}
   <div class="prose">
     <p>In its complete final installation form, Branches is projected in front of the visitor. The computer containing the camera and microphone is set up behind the visitor so as to not distract from the process while capturing movement and sound. No instructions are displayed beyond stepping out of view while the camera calibrates to the empty room. All other aspects are meant to be discovered by playing: you (hopefully) find out that a hum plants something, that a high note grows a different tree than a low one, and that walking in silence causes the trees to retreat.</p>
     <p>Every tree is drawn by the same recursive branching rule. Nothing is a stored image; the rule’s inputs come from you, the moment the tree is planted.</p>
+    <p>The browser version adds depth as an option (the depth switch on the title screen, or Z). With it on, walking toward or away from the camera carries you into the forest: a tree is planted at the depth where you stand and keeps that place, nearer trees grow larger and slide past faster than distant ones, and walking deeper takes you past what you grew into the rows behind it. In the mouse version, moving the mouse up and down does the same.</p>
   </div>
   <table class="maps">
     <tr><th>you</th><th>the forest</th><th></th></tr>
-    <tr><td>sing, hum, or talk</td><td>a tree grows where you stand</td><td><video src="vid/sing.mp4" poster="vid/sing.jpg" muted loop playsinline preload="none"></video><span>3×</span></td></tr>
+    <tr><td>sing, hum, or talk</td><td>a tree grows where you stand, across the room and in depth</td><td><video src="vid/sing.mp4" poster="vid/sing.jpg" muted loop playsinline preload="none"></video><span>3×</span></td></tr>
     <tr><td>pitch</td><td>species: low voices grow broad, open trees with rounded canopies; high voices grow narrow steeples with fern-like branches</td><td><video src="vid/pitch.mp4" poster="vid/pitch.jpg" muted loop playsinline preload="none"></video><span>4×</span></td></tr>
     <tr><td>volume</td><td>size: quiet voices grow shrubs; loud voices grow trees reaching the top of the projection</td><td><video src="vid/volume.mp4" poster="vid/volume.jpg" muted loop playsinline preload="none"></video><span>4×</span></td></tr>
     <tr><td>crouching</td><td>trunk thickness, measured against your own standing height</td><td><video src="vid/crouch.mp4" poster="vid/crouch.jpg" muted loop playsinline preload="none"></video><span>4×</span></td></tr>
     <tr><td>moving while singing</td><td>growth speed: walking faster grows trees faster</td><td><video src="vid/move.mp4" poster="vid/move.jpg" muted loop playsinline preload="none"></video><span>3×</span></td></tr>
-    <tr><td>moving in silence</td><td>erasure: branches near you retract</td><td><video src="vid/erase.mp4" poster="vid/erase.jpg" muted loop playsinline preload="none"></video><span>1×</span></td></tr>
+    <tr><td>walking toward or away from the camera</td><td>depth: you travel into the forest; near trees loom and pass, distant ones come forward</td><td><video src="vid/depth.mp4" poster="vid/depth.jpg" muted loop playsinline preload="none"></video><span>1×</span></td></tr>
+    <tr><td>moving in silence</td><td>erasure: branches near you, at your depth, retract</td><td><video src="vid/erase.mp4" poster="vid/erase.jpg" muted loop playsinline preload="none"></video><span>1×</span></td></tr>
     <tr><td>standing at the edge</td><td>the world scrolls</td><td><video src="vid/edge.mp4" poster="vid/edge.jpg" muted loop playsinline preload="none"></video><span>1×</span></td></tr>
     <tr><td>leaving for 30 s</td><td>the forest resets for the next visitor</td><td><video src="vid/leave.mp4" poster="vid/leave.jpg" muted loop playsinline preload="none"></video><span>8×</span></td></tr>
   </table>
-  <p class="clipnote">Clips: the browser version with a synthetic visitor. The grey block is the silhouette as the camera sees it; the number is how much each clip is sped up.</p>
+  <p class="clipnote">Clips: the browser version with a synthetic visitor. The grey block is the silhouette as the camera sees it; the number is how much each clip is sped up. All but the depth clip were recorded before depth was added, so they show the flat forest.</p>
   <div class="grid g2">
     <figure class="wide"><img class="zoom" src="img/24_td_refine2_forest.jpg" alt="A wide black forest of white line trees of many species" loading="lazy">
       <figcaption><b>A grown forest.</b> Low and high voices side by side. Rendered by the TouchDesigner build.</figcaption></figure>
@@ -395,13 +397,14 @@ figure.inline{margin:6px 0 26px;max-width:520px}
 <section id="rule"><div class="wrap">
   <span class="label">the rule</span>
   <h2>One recursive rule, three inputs.</h2>
-  <div class="prose"><p>This is the generator from the piece, running here. Move the sliders the way a voice and body would, then erase it to watch the growth run backward: a branch can only shorten to where its last visible child is attached, so the tree retracts into itself in reverse order.</p></div>
+  <div class="prose"><p>This is the generator from the piece, running here. Move the sliders the way a voice and body would, then erase it to watch the growth run backward: a branch can only shorten to where its last visible child is attached, so the tree retracts into itself in reverse order. The depth slider places the same tree further into the forest: its generated size never changes, only how it is seen.</p></div>
   <div class="demo">
     <canvas id="tree" aria-label="A tree generated by the Branches rule"></canvas>
     <div class="ctrl">
       <label><span>pitch <i id="vp">0.50</i></span><input id="p" type="range" min="0" max="1" step="0.01" value="0.5"></label>
       <label><span>loudness <i id="vl">0.60</i></span><input id="l" type="range" min="0" max="1" step="0.01" value="0.6"></label>
       <label><span>crouch <i id="vc">0.00</i></span><input id="c" type="range" min="0" max="1" step="0.01" value="0"></label>
+      <label><span>depth from you <i id="vz">0.00</i></span><input id="z" type="range" min="-0.5" max="2.4" step="0.01" value="0"></label>
       <div class="row"><button id="grow">grow</button><button id="erase">erase</button><button id="seed">new seed</button></div>
       <p class="note" id="info"></p>
     </div>
@@ -433,6 +436,16 @@ foreground  ⇔  S > sens + m + k·s</span></div>
       <span class="eq">r = (top − foot) / w_head
 crouch = clamp((1 − r / r_standing − dead) / sens)</span>
       <p>On the recording: standing 5.19 ± 0.18 at every distance, crouching 3.50.</p></div>
+    <div class="algo"><h4>depth <span>head width</span></h4>
+      <p>Under perspective an object of width W at distance Z appears w = fW / Z wide, so 1 / w grows in proportion to distance. The head is the ruler: crouching lowers it without shrinking it, raised arms are separate runs beside it. Its width is the mean of the widest half of the rows above the shoulders; when the head is cut off by the frame, body width divided by the learned body-to-head ratio stands in.</p>
+      <span class="eq">z = (1/w − 1/w_near) / (1/w_far − 1/w_near)
+z ← z + clamp((median₉(z) − z)(1 − e^(−Δt/τ)), ±0.8 Δt)</span>
+      <p>Near and far are calibrated by standing at each end of the space. On the recorded room session, head width changed by 6 % and 1 % during the two crouches, against a factor of about 2.5 between the nearest and farthest positions.</p></div>
+    <div class="algo"><h4>perspective <span>2.5D</span></h4>
+      <p>Each tree is a flat drawing standing in its own depth plane, facing you. The camera stands one unit in front of your plane and follows you into the forest. A tree at depth z is drawn at scale s; nearer trees slide past faster (parallax), the ground rises toward a horizon, distant wood is finer and dimmer.</p>
+      <span class="eq">d = 1 + (z − z_you)·persp,   s = 1 / d
+X = A/2 + (x − c)(1 + (s − 1)·parallax) + x_local·s
+Y = ground + eye(1 − s) + y_local·s,   light = min(s^0.55, 1.25)</span></div>
     <div class="algo"><h4>growth <span>the branching rule</span></h4>
       <p>Each branch ends in a fork (two children at ±angle) or an apex continuing the axis, and carries alternating side shoots along its length. Pitch moves every parameter at once: angle 48° → 14°, depth 8 → 10, side shoots 0 → 5. Branches are curved arcs with a slight pull toward vertical.</p>
       <span class="eq">h(s) = h₀ + b·s + c·s²     (heading along a branch)</span></div>
@@ -442,15 +455,16 @@ crouch = clamp((1 − r / r_standing − dead) / sens)</span>
     <div class="algo"><h4>unfolding &amp; retraction</h4>
       <p>Every branch stores a growth value g ∈ [0, 1]; a child starts only after its parent has passed its attachment point. Erasure is pressure from the body, falling off with distance and inherited by descendants:</p>
       <span class="eq">p = clip(1 − d/R, 0, 1)^falloff
+d = √(dx² + dy² + (dz · R / R_depth)²)
 p_child = max(p_child, 0.85 · p_parent)</span>
-      <p>A branch may not shorten below the attachment of any visible child or root connection, so the tree unfolds in reverse. Erased wood stays erased.</p></div>
+      <p>Distance is measured in the world, depth included, so a tree far behind you is untouched even when it overlaps you on screen. A branch may not shorten below the attachment of any visible child or root connection, so the tree unfolds in reverse. Erased wood stays erased.</p></div>
     <div class="algo"><h4>roots <span>one soil</span></h4>
-      <p>Roots are the same rule mirrored below the ground line. While someone sings, a root tip near a neighbour's root grows a connection shaped as a sagging quadratic Bézier:</p>
+      <p>Roots are the same rule mirrored below the ground line. While someone sings, a root tip near a neighbour's root (measured in world space, depth included) grows a connection shaped as a sagging quadratic Bézier:</p>
       <span class="eq">P(t) = (1−t)²P₀ + 2(1−t)t·P₁ + t²P₂</span></div>
     <div class="algo"><h4>rendering</h4>
-      <p>Each branch is split into three segments of its arc and drawn as an instanced, anti-aliased tapered capsule on the GPU, white on black. Up to 131 072 segments per frame; lines thinner than a pixel fade rather than flicker.</p></div>
+      <p>Each branch is split into three segments of its arc and drawn as an instanced, anti-aliased tapered capsule on the GPU, white on black. Up to 262 144 segments per frame; lines thinner than a pixel fade rather than flicker. Trees are drawn nearest first into a depth buffer; each line carries a thin black margin written just behind its own plane, so nearer wood hides farther wood while a tree's own branches still cross freely.</p></div>
     <div class="algo"><h4>world</h4>
-      <p>Trees live in a world five screens wide. Standing in the outer 15 % of the frame scrolls it; every position is converted to world coordinates, so scrolling never counts as movement and a returning visitor finds identical trees.</p></div>
+      <p>Trees live in a world five screens wide and 2.4 units deep. Standing in the outer 15 % of the frame scrolls it; every position is converted to world coordinates (x and depth), so scrolling never counts as movement and a returning visitor finds identical trees.</p></div>
   </div>
 </div></section>
 
@@ -465,8 +479,9 @@ p_child = max(p_child, 0.85 · p_parent)</span>
     <div class="stat"><b>1.000</b><span>correlation between the Python and JavaScript versions on the 6,600-frame recording</span></div>
     <div class="stat"><b>60 fps</b><span>with 14 trees and 8,000 branches; ~2 ms per frame in the browser</span></div>
   </div>
+  <div class="prose"><p>Depth has its own synthetic suite (14 checks): with depth switched off and the original microphone rule, the browser version reproduces the earlier forest exactly, frame for frame; the depth estimate follows distance to within 0.001 of the range; crouching never moves depth and walking away never reads as a crouch; trees keep their position and depth through scrolling and perspective changes; a silent walker erases only trees at their own depth; roots join only genuine neighbours; a crowded deep forest (80 000 segments) still draws at the display rate; and only a voice grows trees: rustling, clicks and the hum of a fan or fridge, even from the moment the page opens, grow nothing.</p></div>
   <h3>Limitations</h3>
-  <div class="prose"><p>Two people in view are treated as one (the larger silhouette wins, and any voice counts). The background model assumes a fixed camera and steady light, so it re-calibrates if either changes. A sudden constant noise, like a fan switching on, briefly reads as a voice until the gate adapts.</p></div>
+  <div class="prose"><p>Two people in view are treated as one (the larger silhouette wins, and any voice counts). The background model assumes a fixed camera and steady light, so it re-calibrates if either changes. A sudden constant noise, like a fan switching on, briefly reads as a voice until the gate adapts. Depth is read from the width of the head, so turning the head sideways or very full hair shifts it slightly (smoothing absorbs a glance, not a long turn), and it needs near and far to be calibrated for each room. Depth exists in the browser version; the TouchDesigner installation is flat.</p></div>
 </div></section>
 
 <footer><div class="wrap">
@@ -508,7 +523,8 @@ function build() {
     tEnd = Math.max(tEnd, start[b] + dur[b]);
   }
   let roots = 0; for (let b = 0; b < n; b++) roots += plant.isroot[b];
-  $('info').textContent = `${n - roots} branches + ${roots} roots · ${Math.max(...plant.gen)} generations · height ${plant.size.toFixed(2)}`;
+  $('info').dataset.base = `${n - roots} branches + ${roots} roots · ${Math.max(...plant.gen)} generations · height ${plant.size.toFixed(2)}`;
+  $('info').textContent = $('info').dataset.base;
 }
 function resize() {
   const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
@@ -517,8 +533,18 @@ function resize() {
 function draw() {
   const W = cv.width, H = cv.height, d = devicePixelRatio || 1;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
-  const u = H * 0.92, gx = W / 2, gy = H * 0.85;       // 1 world unit = 92 % of the canvas height
-  ctx.strokeStyle = '#1c1c1c'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+  // depth: the piece's projection (camera one unit in front of you, eye 0.3 above the ground)
+  const zd = +$('z').value, dd = 1 + zd * P.persp;
+  $('vz').textContent = zd.toFixed(2);
+  const s = dd < P.znear ? 0 : 1 / dd;
+  const bright = s ? Math.min(Math.pow(s, P.depthgamma), P.nearbright) * Math.min(1, Math.max(0, (dd - P.znear) / 0.15)) : 0;
+  $('info').dataset.depth = s ? ` · seen at scale ${s.toFixed(2)}, light ${bright.toFixed(2)}` : ' · behind the camera';
+  $('info').textContent = $('info').dataset.base + $('info').dataset.depth;
+  const u0 = H * 0.92, gy0 = H * 0.85;                 // 1 world unit = 92 % of the canvas height
+  const u = u0 * s, gx = W / 2, gy = gy0 - P.eyeheight * (1 - s) * u0;
+  ctx.strokeStyle = '#1c1c1c'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, gy0); ctx.lineTo(W, gy0); ctx.stroke();
+  if (!s) return;
+  if (Math.abs(gy - gy0) > 1) { ctx.strokeStyle = '#141414'; ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke(); }
   const pts = plant.pts, maxg = Math.max(...plant.gen) || 1;
   ctx.lineCap = 'round';
   for (let b = 0; b < plant.nb; b++) {
@@ -526,7 +552,7 @@ function draw() {
     if (f <= 0) continue;
     const lum = plant.isroot[b] ? 0.55 : 1 - 0.45 * plant.gen[b] / maxg;
     const grow = dir > 0 && f < 1 ? 0.35 : 0;
-    const v = Math.round(255 * Math.min(1, lum + grow));
+    const v = Math.round(255 * Math.min(1, (lum + grow) * bright));
     ctx.strokeStyle = `rgb(${v},${v},${v})`;
     let rem = f * plant.L[b];
     for (let k = 0; k < K && rem > 0; k++) {

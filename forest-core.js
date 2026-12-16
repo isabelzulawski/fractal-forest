@@ -10,7 +10,8 @@
 'use strict';
 const A = 16 / 9;
 const K_SUB = 3;
-const MAXSEG = 512 * 256;
+const MAXSEG = 512 * 512;     // 262 144 drawable segments (the depth forest shows many more trees at once)
+const STRIDE = 12;            // floats per drawn segment: x0 y0 x1 y1 | r0 r1 lum0 lum1 | depth halo - -
 const VW = 128, VH = 72;
 const PI = Math.PI;
 
@@ -100,7 +101,7 @@ class Audio {
   reset() {
     this.f0 = 0; this.conf = 0; this.semi = null; this.oct_t = 0; this.pnorm = 0.5;
     this.rms_db = -90; this.loud = 0; this.active = false; this.on_t = 0; this.off_t = 0; this.voiced = false;
-    this.env = -90; this.nf = -60; this.hist = []; this.t = 0; this.silent_t = 99; this.g_on = 0; this.g_off = 0;
+    this.env = -90; this.nf = -60; this.fl_hist = []; this.fl_init = false; this.fl_t = 0; this.hist = []; this.t = 0; this.silent_t = 99; this.g_on = 0; this.g_off = 0;
   }
   push(s) {
     const n = s.length, B = this.buf;
@@ -138,12 +139,28 @@ class Audio {
       if (this.env < this.nf + 6) this.nf += (this.env - this.nf) * ease(dt, 3.0);
       else this.nf += (this.env - this.nf) * ease(dt, 60.0);
     }
+    // the room's own level = the quietest tenth of the last floorwin s (people breathe between phrases). Updated even
+    // while 'active': a room that was louder from the start (a fan, a fridge, a busier room) otherwise looks like a
+    // sound that never ends, and the floor above can never learn it
+    if (P.floorwin > 0) {
+      this.fl_t = (this.fl_t || 0) + dt;
+      if (this.fl_t >= 0.1) {
+        this.fl_t = 0; (this.fl_hist ||= []).push(this.env);
+        if (this.fl_hist.length > P.floorwin * 10) this.fl_hist.shift();
+      }
+      if (this.fl_hist && this.fl_hist.length >= 10) {
+        const q = percentile(this.fl_hist, 10);
+        if (!this.fl_init) { this.nf = q; this.fl_init = true; }
+        else if (q > this.nf + 3) this.nf += (q - this.nf) * ease(dt, 2.0);
+      }
+    }
     let g_on, g_off, l_floor;
     if (P.autogate) { g_on = this.nf + P.gatemargin; g_off = g_on - P.gatehyst; l_floor = this.nf + P.loudoffset; }
     else { g_on = P.gateon; g_off = P.gateoff; l_floor = P.gateoff; }
     this.g_on = g_on; this.g_off = g_off;
     if (!this.active) {
-      this.on_t = this.env > g_on ? this.on_t + dt : 0;
+      // nothing counts until the room's level has been heard for a second
+      this.on_t = this.env > g_on && (this.fl_init || !(P.floorwin > 0)) ? this.on_t + dt : 0;
       if (this.on_t >= P.attack) { this.active = true; this.off_t = 0; }
     } else {
       this.off_t = this.env < g_off ? this.off_t + dt : 0;
@@ -176,6 +193,12 @@ class Audio {
       }
     }
     if (!this.voiced) this.conf *= 0.9;
+    // singing = loud enough AND a voice: a pitch heard for voicemin s in all, and within the last voicehold s
+    // (footsteps, rustling, typing, a fan or a door are loud but have no pitch, so they never grow trees)
+    this.voice_acc = clamp((this.voice_acc || 0) + (this.voiced ? dt : -0.5 * dt), 0, 1);
+    this.since_voiced = this.voiced ? 0 : (this.since_voiced ?? 99) + dt;
+    this.singing = this.active && this.since_voiced < P.voicehold && this.voice_acc >= P.voicemin;
+    if (!this.active) this.voice_acc = Math.min(this.voice_acc, P.voicemin * 0.5);
     while (this.hist.length && this.t - this.hist[0][0] > P.pitchwindow) this.hist.shift();
   }
   stable_pitch() { return this.hist.length ? median(this.hist.map(h => h[1])) : this.pnorm; }
@@ -246,6 +269,8 @@ class Vision {
       vx: 0, motion: 0, speed: 0, mass: 0, cols_u: new Float64Array(0), cols_top: new Float64Array(0),
       mask: null, raw: null, prob: null, noise: 0, empty_t: 0, r_hist: [], stand_buf: [], stand_t: 0, xs: [], t: 0,
       cal_n: 0, still_t: 0,
+      // depth (distance from the camera): see _depth()
+      headm: 0, dsrc: '-', dm: 0, dm_hist: [], kb_hist: [], depth_raw: 0.5, depth: 0.5, depth_seen: false, vz: 0, zs: [],
     });
   }
   calibrate() {
@@ -390,6 +415,9 @@ class Vision {
     }
   }
 
+  /* Test body. scale < 1 = further from the camera (everything shrinks by 1 / distance, feet rise). The drawn head
+     is whole pixels; its exact nominal width (0.07 x scale of the frame) is handed to the crouch and depth measurements, as the
+     synthetic motion is: a 128-pixel mask alone snaps a receding head from 8 to 6 to 4 pixels. */
   synthetic(dt, P, x, present, rel_h, motion = 0, scale = 1) {
     const { w, h } = this, mask = new Uint8Array(w * h);
     this.t += dt;
@@ -406,10 +434,10 @@ class Vision {
     }
     this.raw = mask;
     this.synth = true;
-    this._measure(mask, dt, P, true, motion);
+    this._measure(mask, dt, P, true, motion, present ? 0.07 * scale : 0);
   }
 
-  _measure(mask, dt, P, synthetic = false, synth_motion = 0) {
+  _measure(mask, dt, P, synthetic = false, synth_motion = 0, synth_head = 0) {
     const { w, h } = this;
     this.mask = mask;
     let tot = 0;
@@ -422,7 +450,9 @@ class Vision {
     if (raw_present) { this.pres_t += dt; this.lost_t = 0; if (this.pres_t > 0.2) this.present = true; }
     else { this.lost_t += dt; this.pres_t = 0; if (this.lost_t > P.lostgrace) this.present = false; }
     if (!raw_present) {
-      this.motion *= 0.8; this.vx *= 0.8; this.xs = []; this.speed = this._speed(P); this.prev = mask;
+      this.motion *= 0.8; this.vx *= 0.8; this.xs = []; this.vz *= 0.8; this.zs = [];
+      if (!this.present) { this.depth_seen = false; this.dm_hist = []; }   // re-entering elsewhere: snap, don't glide
+      this.speed = this._speed(P); this.prev = mask;
       this.cols_u = new Float64Array(0); this.cols_top = new Float64Array(0);
       return;
     }
@@ -442,6 +472,33 @@ class Vision {
     let foot_r = -1, top_r = -1;
     for (let y = 0; y < h; y++) if (rows[y] >= thr) { if (foot_r < 0) foot_r = y; top_r = y + 1; }
     if (foot_r < 0) { foot_r = 0; top_r = 0; }
+    // keep the top at the head: an arm raised above the head can be wide enough to pass the row threshold, and would
+    // then be taken for the head (wrong height for crouch, wrong head width for depth). Torso centre = median centre of
+    // the body run in the rows 25-55 % up the body; a top row counts only if its body run is over the torso.
+    if (top_r - foot_r >= 6) {
+      const runAt = (y, c) => {
+        const o = y * w; let best = null, bd = 1e9;
+        for (let x = 0; x < w; x++) if (mask[o + x]) {
+          let e = x; while (e + 1 < w && mask[o + e + 1]) e++;
+          const d = x > c ? x - c : e < c ? c - e : 0;
+          if (d < bd) { bd = d; best = [x, e]; }
+          x = e;
+        }
+        return best;
+      };
+      const c0 = cx * w - 0.5, ctr = [];
+      for (let y = foot_r + Math.floor(0.25 * (top_r - foot_r)); y <= foot_r + Math.floor(0.55 * (top_r - foot_r)); y++) {
+        const r = runAt(y, c0); if (r) ctr.push((r[0] + r[1]) / 2);
+      }
+      if (ctr.length) {
+        const xt = median(ctr);
+        while (top_r - 1 > foot_r + 2) {
+          const r = runAt(top_r - 1, xt);
+          if (rows[top_r - 1] >= thr && r && Math.abs((r[0] + r[1]) / 2 - xt) <= 0.5 * (r[1] - r[0] + 1) + 2) break;
+          top_r--;
+        }
+      }
+    }
     const fbh = Math.max(2, Math.floor(h / 18));
     let fs = 0, fsum = 0;
     for (let y = foot_r; y < Math.min(h, foot_r + fbh); y++) for (let x = 0; x < w; x++) if (mask[y * w + x]) { fs += u(x); fsum++; }
@@ -465,7 +522,7 @@ class Vision {
       while (rr + 1 < w && mask[o + rr + 1]) rr++;
       runs.push(rr - l + 1);
     }
-    const headw = runs.length ? percentile(runs, 30) / w : 0;
+    const headw = synth_head > 0 ? synth_head : (runs.length ? percentile(runs, 30) / w : 0);
     const k = ease(dt, P.possmooth);
     this.x += (cx - this.x) * k; this.foot_x += (fx - this.foot_x) * k;
     this.x0 += (x0 - this.x0) * k; this.x1 += (x1 - this.x1) * k;
@@ -496,6 +553,7 @@ class Vision {
     } else if (this.clipped) { this.r_hist = []; this.rel_h = 1; target = 0; }
     else target = this.crouch;
     this.crouch += (target - this.crouch) * ease(dt, P.crouchsmooth);
+    this._depth(runs, width, edge, dt, P, synth_head);
     // velocity: least-squares slope of the raw centroid over the last velwindow s
     this.xs.push([this.t, cx]);
     while (this.xs.length > 2 && this.t - this.xs[0][0] > P.velwindow) this.xs.shift();
@@ -530,8 +588,65 @@ class Vision {
     }
     this.cols_u = Float64Array.from(cu); this.cols_top = Float64Array.from(ct);
   }
+  /* DEPTH: relative distance from the camera, from the apparent width of the head.
+     Under perspective an object of physical width W at distance Z appears w = f W / Z wide, so 1 / w is
+     proportional to Z. The head is the best ruler in the silhouette: crouching lowers it without changing its
+     size, raised arms are separate runs beside it, and it is rarely hidden.
+       head width  : rows from the top of the body downward until the shoulders (a run > 1.6 x the median of
+                     the rows above), then the mean of the widest half of those rows (sub-pixel, ignores the crown
+                     and the neck)
+       fallback    : when the head is cut off by the top of the frame or unreliable, body width / k, where k is
+                     the running median of body width / head width learned while both were visible
+       rejection   : no reading at a frame edge or for a 'head' narrower than 1/5 of the body; median of the
+                     last 9 readings (a single bad frame cannot move it)
+       normalise   : z = (1/w - 1/w_near) / (1/w_far - 1/w_near), clamped to 0..1 (linear in metres)
+       smoothing   : exponential (depthsmooth) and rate limited to depthrate per second (people walk; a head
+                     turn that widens the head by 15 % in one frame is a jump, not a walk)
+       velocity    : least-squares slope of the smoothed depth over velwindow; counts as movement. */
+  _depth(runs, width, edge, dt, P, synth_head) {
+    const w = this.w;
+    let m = 0, src = 'hold';
+    if (synth_head > 0) { m = synth_head; src = 'head'; }
+    else if (!this.clipped && runs.length >= 3) {
+      const top = runs.slice().reverse(), head = [];
+      for (const r of top) {
+        if (head.length >= 3 && r > 1.6 * median(head)) break;
+        head.push(r);
+      }
+      const srt = head.slice().sort((a, b) => b - a), half = srt.slice(0, Math.max(1, Math.ceil(srt.length / 2)));
+      const hm = half.reduce((a, b) => a + b, 0) / half.length / w;
+      if (!edge && head.length >= 2 && hm >= Math.max(0.012, 0.2 * width)) { m = hm; src = 'head'; }
+    }
+    if (src === 'head' && width > 0) {
+      this.kb_hist.push(width / m);
+      if (this.kb_hist.length > 120) this.kb_hist.shift();
+    } else if (!edge && width > 0 && this.kb_hist.length >= 10) { m = width / median(this.kb_hist); src = 'body'; }
+    this.headm = m; this.dsrc = src;
+    if (m > 0) {
+      this.dm_hist.push(m);
+      if (this.dm_hist.length > 9) this.dm_hist.shift();
+      this.dm = median(this.dm_hist);
+      const iN = 1 / Math.max(P.depthnear, 1e-3), iF = 1 / Math.max(P.depthfar, 1e-3);
+      this.depth_raw = clamp((1 / this.dm - iN) / ((iF - iN) || 1e-6), 0, 1);
+      if (!this.depth_seen) { this.depth = this.depth_raw; this.depth_seen = true; }
+      const st = P.depthrate * dt;
+      this.depth += clamp((this.depth_raw - this.depth) * ease(dt, P.depthsmooth), -st, st);
+    }
+    this.zs.push([this.t, this.depth]);
+    while (this.zs.length > 2 && this.t - this.zs[0][0] > P.velwindow) this.zs.shift();
+    let slope = 0;
+    if (this.zs.length >= 3) {
+      let mt = 0, mz = 0;
+      for (const [a, b] of this.zs) { mt += a; mz += b; }
+      mt /= this.zs.length; mz /= this.zs.length;
+      let num = 0, den = 0;
+      for (const [a, b] of this.zs) { num += (a - mt) * (b - mz); den += (a - mt) * (a - mt); }
+      slope = num / Math.max(den, 1e-9);
+    }
+    this.vz += (slope - this.vz) * ease(dt, 0.05);
+  }
   _speed(P) {
-    let m = Math.max(Math.abs(this.vx) * P.movesens, this.motion * P.motionsens);
+    let m = Math.max(Math.abs(this.vx) * P.movesens, this.motion * P.motionsens, P.depthon ? Math.abs(this.vz) * P.depthmovesens : 0);
     const dz = P.deadzone;
     m = Math.max(0, m - dz) / Math.max(P.speedfull - dz, 1e-3);
     return clamp(m, 0, 1);
@@ -703,9 +818,9 @@ function generatePlant(seed, pitch, loud, crouch, P, layer = 0) {
 }
 
 class Plant {
-  constructor(x, seed, pitch, loud, crouch, P, layer = 0) {
+  constructor(x, seed, pitch, loud, crouch, P, layer = 0, z = 0) {
     const d = generatePlant(seed, pitch, loud, crouch, P, layer);
-    Object.assign(this, { x, seed, pitch, loud, crouch, layer, q: d.q, size: d.size, giant: d.giant, pts: d.pts,
+    Object.assign(this, { x, z, seed, pitch, loud, crouch, layer, q: d.q, size: d.size, giant: d.giant, pts: d.pts,
       w0: d.w0, w1: d.w1, parent: d.parent, tatt: d.tatt, gen: d.gen, isroot: d.isroot, nb: d.nb });
     this.L = d.L.map(v => Math.max(v, 1e-4));
     this.rmul = Float64Array.from(d.isroot, r => (r ? P.rootrate : 1));
@@ -791,10 +906,17 @@ class Link {
     this.L = Math.max(L, 1e-4);
     this.w = Math.max(Math.min(a.w1[ba], b.w0[bb]) * 0.9, 1e-5);
     this.g = 0; this.act = 0;
+    // depth runs straight from one tree's plane to the other's (roots between genuine neighbours in world space)
+    this.zs = this.pts.map((_, i) => a.z + (b.z - a.z) * i / K_SUB);
+    if (P.depthon) {
+      let L3 = 0;
+      for (let i = 0; i < K_SUB; i++) L3 += Math.hypot(this.pts[i + 1][0] - this.pts[i][0], this.pts[i + 1][1] - this.pts[i][1], this.zs[i + 1] - this.zs[i]);
+      this.L = Math.max(L3, 1e-4);
+    }
   }
   point(g) {
-    const f = clamp(g, 0, 1) * K_SUB, i = Math.min(Math.floor(f), K_SUB - 1), p = this.pts;
-    return [p[i][0] + (p[i + 1][0] - p[i][0]) * (f - i), p[i][1] + (p[i + 1][1] - p[i][1]) * (f - i)];
+    const f = clamp(g, 0, 1) * K_SUB, i = Math.min(Math.floor(f), K_SUB - 1), p = this.pts, z = this.zs;
+    return [p[i][0] + (p[i + 1][0] - p[i][0]) * (f - i), p[i][1] + (p[i + 1][1] - p[i][1]) * (f - i), z[i] + (z[i + 1] - z[i]) * (f - i)];
   }
   ok() { return this.a.g[this.ba] >= 0.999 && this.b.g[this.bb] >= this.tb; }
   grow(rate, dt) { if (this.g < 1 && this.ok()) { this.g = Math.min(1, this.g + rate * dt / this.L); this.act = 1; } }
@@ -806,7 +928,8 @@ class Forest {
   constructor(sr) {
     this.audio = new Audio(sr);
     this.vision = new Vision();
-    this.inst = new Float32Array(MAXSEG * 8);
+    this.inst = new Float32Array(MAXSEG * STRIDE);
+    this.pz = 1.2; this.cz = 1.2;
     this.nseg = 0;
     this.ground = 0.15;
     this.test_x = 0.5; this.test_dir = 1;
@@ -819,6 +942,7 @@ class Forest {
     this.vx = (this.world_w - A) / 2;
     this.absent_t = 0; this.seed_n = 1; this.mode = 'absent'; this.grow_rate = 0; this.erase_rate = 0;
     this.current = null; this.nseg = 0; this.resets++; this.vocal_t = 0;
+    this.test_z = this.test_z === undefined ? 0.5 : this.test_z;
   }
   /* img: a new camera frame (or null when there is none this display frame); imgDt: time since the last one */
   step(dt, P, img = null, imgDt = dt) {
@@ -831,8 +955,23 @@ class Forest {
     if (P.testmode) {
       const d = P.testx - this.test_x, st = Math.max(P.testspeed, 0.05) * dt;
       this.test_x += clamp(d, -st, st);
-      V.synthetic(dt, P, this.test_x, P.testpresent, P.testheight, P.testmotion || 0);
+      // synthetic distance from the camera: testdepth 0 (near) .. 1 (far) = 1 .. 2.2 x the near distance
+      const dz = P.testdepth - this.test_z, sz = P.testdepthspeed * dt;
+      this.test_z += clamp(dz, -sz, sz);
+      V.synthetic(dt, P, this.test_x, P.testpresent, P.testheight, P.testmotion || 0, 1 / lerp(1, 2.2, this.test_z));
     } else if (img) V.update(img, clamp(imgDt, 1e-3, 0.2), P);
+    // participant depth in the forest: 0 = front edge .. depthworld = deepest. depthdir 1: walking TOWARD the
+    // camera goes deeper (a webcam above the screen you walk into); 0: walking AWAY from it does (the exhibition
+    // camera behind the participant, who walks toward the projection)
+    // the view follows depth gently (depthview s); the tracker itself stays quick, so walking in depth still counts
+    // as movement. Someone (re)appearing snaps there.
+    if (V.depth_seen) {
+      const D = P.depthdir ? 1 - V.depth : V.depth;
+      if (!this.D_seen || !(P.depthview > 0)) this.D = D; else this.D += (D - this.D) * ease(dt, P.depthview);
+      this.D_seen = true;
+      this.pz = this.D * P.depthworld;
+    } else this.D_seen = false;
+    this.cz += (this.pz - this.cz) * ease(dt, P.camsmooth);
     // inactivity reset
     if (V.present && V.speed > 0) this.absent_t = 0;
     else {
@@ -849,7 +988,7 @@ class Forest {
       this.vx = clamp(this.vx + push * P.scrollspeed * A * dt, 0, Math.max(0, this.world_w - A));
     }
     const foot_wx = this.vx + V.foot_x * A;
-    const vocal = au.active;
+    const vocal = P.needvoice ? au.singing : au.active;
     this.vocal_t = vocal ? this.vocal_t + dt : 0;
     const speed = V.speed;
     this.grow_rate = this.erase_rate = 0;
@@ -857,7 +996,7 @@ class Forest {
     else if (vocal) {
       this.mode = 'create';
       this.grow_rate = lerp(P.growmin, P.growmax, speed);
-      if (this.vocal_t >= P.spawndelay) this._create(dt, P, foot_wx);
+      if (this.vocal_t >= P.spawndelay) this._create(dt, P, foot_wx, this.pz);
     } else if (speed > 0 && au.silent_t < P.erasedelay) this.mode = 'pause';
     else if (speed > 0) { this.mode = 'erase'; this.erase_rate = P.erasespeed * speed; this._erase(dt, P); }
     else this.mode = 'observe';
@@ -874,38 +1013,46 @@ class Forest {
     this.plants = this.plants.filter(p => !p.empty() || p === this.current);
     const alive = new Set(this.plants);
     this.links = this.links.filter(l => alive.has(l.a) && alive.has(l.b) && (l.g > 1e-6 || l.ok()));
+    this.lastP = P;
     this._pack(P);
   }
-  _free(x, P, layer = 0) {
+  /* Room for a new plant at (x, z)? Flat: gap >= max(minspacing, overlap (half-widths)) in the same layer. With
+     depth only trees within depthspacing of z compete for room: crowns at other depths may overlap on screen. */
+  _free(x, P, layer = 0, z = 0) {
     const [h] = plantSize(this.audio.loud, P, layer);
     const q = shapePitch(this.audio.stable_pitch(), P.pitchcontrast);
     const new_half = 0.4 * h * lerp(P.spreadlow, P.spreadhigh, q);
     const ov = layer === 0 ? P.overlap : P.backoverlap;
     for (const p of this.plants) {
       if (p.empty()) continue;
+      if (P.depthon && Math.abs(p.z - z) >= P.depthspacing) continue;
       const d = Math.abs(p.x - x);
       if (p.layer === layer) { if (d < Math.max(P.minspacing, ov * (p.halfw + new_half))) return false; }
       else if (layer === 1 && d < Math.max(P.minspacing, 0.35 * p.halfw)) return false;
     }
     return true;
   }
-  _layerFor(x, P) {
-    if (this._free(x, P, 0)) return 0;
-    if (P.backlayer && this._free(x, P, 1)) return 1;
+  /* Where a new plant can go: [layer, z]. Flat: the front layer, else the dimmer back layer. With depth the
+     overflow tree is a full-size tree backdepth further into the forest (perspective makes it smaller and dimmer). */
+  _layerFor(x, P, z = 0) {
+    if (this._free(x, P, 0, z)) return [0, z];
+    if (P.depthon) { if (P.backlayer && this._free(x, P, 0, z + P.backdepth)) return [0, z + P.backdepth]; return null; }
+    if (P.backlayer && this._free(x, P, 1, z)) return [1, z];
     return null;
   }
-  _create(dt, P, fx) {
+  _create(dt, P, fx, fz = 0) {
     const V = this.vision;
+    const dz = p => (P.depthon ? Math.abs(p.z - fz) : 0);
     let cur = this.current;
-    if (cur && (!this.plants.includes(cur) || Math.abs(cur.x - fx) > P.spawnspacing)) cur = null;
+    if (cur && (!this.plants.includes(cur) || Math.abs(cur.x - fx) > P.spawnspacing || dz(cur) > P.depthspacing)) cur = null;
     if (!cur) {
-      const near = this.plants.filter(p => Math.abs(p.x - fx) < Math.max(P.minspacing, 0.5 * p.halfw) && !p.complete());
+      const near = this.plants.filter(p => Math.abs(p.x - fx) < Math.max(P.minspacing, 0.5 * p.halfw) && dz(p) < 0.5 * P.depthspacing && !p.complete());
       if (near.length) {
         near.sort((a, b) => a.layer - b.layer || Math.abs(a.x - fx) - Math.abs(b.x - fx));
         cur = near[0];
       } else {
-        const lay = this._layerFor(fx, P);
-        if (lay !== null) cur = this._spawn(fx, P, lay);
+        const lay = this._layerFor(fx, P, fz);
+        if (lay !== null) cur = this._spawn(fx, P, lay[0], lay[1]);
       }
     }
     if (cur && cur.complete()) {
@@ -915,23 +1062,23 @@ class Forest {
         const d = lerp(P.minspacing, P.cultivateradius, i / 11);
         for (const x of [fx + ahead * d, fx - ahead * d]) {
           if (x > 0.05 && x < this.world_w - 0.05) {
-            const lay = this._layerFor(x, P);
-            if (lay !== null) { cur = this._spawn(x, P, lay); if (cur) break outer; }
+            const lay = this._layerFor(x, P, fz);
+            if (lay !== null) { cur = this._spawn(x, P, lay[0], lay[1]); if (cur) break outer; }
           }
         }
       }
     }
     this.current = cur;
     if (cur) cur.grow(this.grow_rate, dt);
-    for (const p of this.plants) if (p !== cur && Math.abs(p.x - fx) < P.growradius && !p.complete()) p.grow(this.grow_rate * 0.5, dt);
+    for (const p of this.plants) if (p !== cur && Math.abs(p.x - fx) < P.growradius && dz(p) < P.depthspacing && !p.complete()) p.grow(this.grow_rate * 0.5, dt);
   }
-  _spawn(x, P, layer = 0) {
+  _spawn(x, P, layer = 0, z = 0) {
     let tot = 0;
     for (const p of this.plants) tot += p.nb;
     if (tot > MAXSEG / K_SUB - 4000) return null;
     this.seed_n++;
     const seed = (this.seed_n * 7919 + Math.floor(x * 1000)) & 0x7fffffff;
-    const p = new Plant(x, seed, this.audio.stable_pitch(), this.audio.loud, this.vision.crouch, P, layer);
+    const p = new Plant(x, seed, this.audio.stable_pitch(), this.audio.loud, this.vision.crouch, P, layer, z);
     this.plants.push(p);
     return p;
   }
@@ -946,26 +1093,32 @@ class Forest {
       bx[i] = this.vx + V.cols_u[i] * A; btop[i] = this.ground + (V.cols_top[i] - V.foot_v);
       bmin = Math.min(bmin, bx[i]); bmax = Math.max(bmax, bx[i]);
     }
-    const prox = (X, Y) => {
+    // depth: the body stands in the participant's plane pz; distance in depth is scaled so that depthradius
+    // counts like eraseradius: d = sqrt(dx^2 + dy^2 + (dz R / depthradius)^2)  (an ellipsoid around the body)
+    const zk = P.depthon ? R / Math.max(P.depthradius, 1e-3) : 0, pz = this.pz;
+    const prox = (X, Y, Z = pz) => {
       if (X < bmin - R || X > bmax + R) return 0;
+      const ez = (Z - pz) * zk;
+      if (ez * ez >= R * R) return 0;
       let d2 = 1e9;
       for (let i = 0; i < nc; i++) {
         const dx = X - bx[i]; if (dx * dx >= d2) continue;
         const dy = Math.max(Y - btop[i], 0), v = dx * dx + dy * dy;
         if (v < d2) d2 = v;
       }
-      const d = Math.sqrt(d2);
+      const d = Math.sqrt(d2 + ez * ez);
       return d >= R ? 0 : Math.pow(1 - d / R, P.falloff);
     };
     const k = P.eraseinherit, prs = new Map();
     for (const p of this.plants) {
       if (p.x + p.extent < bmin - R || p.x - p.extent > bmax + R) continue;
+      if (zk && Math.abs(p.z - pz) * zk >= R) continue;           // a tree at another depth is out of reach
       const pr = new Float64Array(p.nb);
       for (let b = 0; b < p.nb; b++) {
         if (p.g[b] <= 1e-6) continue;
         const [tx, ty] = p.tip(b), i0 = p.P(b, 0);
         const mx = (p.pts[i0] + tx) * 0.5, my = (p.pts[i0 + 1] + ty) * 0.5;
-        pr[b] = Math.max(prox(p.x + tx, this.ground + ty), prox(p.x + mx, this.ground + my));
+        pr[b] = Math.max(prox(p.x + tx, this.ground + ty, p.z), prox(p.x + mx, this.ground + my, p.z));
       }
       prs.set(p, p.inherit(pr, k));
     }
@@ -974,7 +1127,7 @@ class Forest {
       let q = 0;
       if (pa) q = Math.max(q, pa[ln.ba]);
       if (pb) q = Math.max(q, pb[ln.bb]);
-      if (ln.g > 0) { const t = ln.point(ln.g); q = Math.max(q, prox(t[0], this.ground + t[1])); }
+      if (ln.g > 0) { const t = ln.point(ln.g); q = Math.max(q, prox(t[0], this.ground + t[1], t[2])); }
       if (q > 1e-4) ln.erode(q, this.erase_rate, dt);
     }
     const pins = P.rootlinks ? this._pins() : new Map();
@@ -1005,6 +1158,9 @@ class Forest {
     for (let i = 0; i < plants.length; i++) for (let j = i + 1; j < plants.length; j++) {
       const a = plants[i], b = plants[j];
       if (Math.abs(a.x - b.x) > a.extent + b.extent) continue;
+      // world space: trees at different depths are only neighbours if their planes are within reach
+      const dzz = P.depthon ? a.z - b.z : 0;
+      if (Math.abs(dzz) >= R) continue;
       let room = P.maxlinks - (count.get(key(a, b)) || 0);
       if (room <= 0) continue;
       for (const [src, dst] of [[a, b], [b, a]]) {
@@ -1032,7 +1188,7 @@ class Forest {
         const best = tips.map(t => {
           let bd = 1e18, bc = null;
           for (const c of cand) { const d2 = (t[1] - c[2]) ** 2 + (t[2] - c[3]) ** 2; if (d2 < bd) { bd = d2; bc = c; } }
-          return [Math.sqrt(bd), t, bc];
+          return [Math.sqrt(bd + dzz * dzz), t, bc];
         }).sort((u, v) => u[0] - v[0]);
         const chosen = [];
         for (const [dm, t, c] of best) {
@@ -1047,36 +1203,63 @@ class Forest {
       }
     }
   }
-  /* Every visible branch -> K_SUB tapered sub-segments (x0, y0, x1, y1, r0, r1, lum0, lum1). Grey only:
-     base = basegray tone (backgray) (1 - twigdim gen/depth); growing tips glow toward white. */
+  /* PROJECTION (2.5D). Each tree is a flat drawing standing in its own depth plane z, facing the viewer; the
+     camera stands camdist in front of the participant's plane (cz, eased) and looks into the forest.
+       distance      d = camdist + (z - cz) persp                (persp 0 = the flat original)
+       scale         s = camdist / d                              (1 in the participant's plane)
+       horizontal    X = A/2 + (x - c) (1 + (s - 1) parallax) + x_local s      c = viewport centre
+                     (parallax 1: true perspective, near trees slide past faster than far ones; 0: all scroll alike)
+       vertical      Y = ground + eye (1 - s) + y_local s         (ground recedes toward the horizon ground + eye)
+       line width    r s,  brightness  min(s^depthgamma, nearbright), faded in over znear .. znear + 0.3 so a tree
+                     you walk through dissolves instead of popping
+     Trees are drawn nearest first. Each segment carries its depth for the depth buffer and an occlusion halo of
+     `occlusion` px that writes depth just behind its plane: nearer wood hides farther wood (with a thin black
+     margin), while branches of one tree never cut each other. Flat mode: every depth equal, no halos. */
+  _proj(z, P) {
+    const d = P.camdist + (z - this.cz) * P.persp;
+    if (d < P.znear * P.camdist) return null;
+    const s = P.camdist / d;
+    const par = P.parallaxon ? P.parallax : 0;
+    return {d, s, sx: 1 + (s - 1) * par, y0: this.ground + P.eyeheight * (1 - s),
+      bright: Math.min(Math.pow(s, P.depthgamma), P.nearbright) * smoothstep(P.znear, P.znear + 0.15, d / P.camdist),
+      zb: clamp(0.05 + 0.9 * d / (P.camdist + 2 * P.depthworld + P.backdepth + 1), 0.0, 0.999)};
+  }
   _pack(P) {
-    const S = this.inst, lo = this.vx - 0.05, hi = this.vx + A + 0.05, ground = this.ground, ls = P.linescale;
+    const S = this.inst, ls = P.linescale, depth = !!P.depthon;
     const tg = P.tipglow, tl = Math.max(P.tiplength, 1e-3), hl = P.hairline;
+    const cx = this.vx + A / 2, halo = depth ? P.occlusion : 0;
     let n = 0;
-    const push = (x0, y0, x1, y1, r0, r1, l0, l1) => {
+    const push = (x0, y0, x1, y1, r0, r1, l0, l1, zb, ha) => {
       if (n >= MAXSEG) return;
-      const o = n * 8;
+      const o = n * STRIDE;
       S[o] = x0; S[o + 1] = y0; S[o + 2] = x1; S[o + 3] = y1; S[o + 4] = r0; S[o + 5] = r1; S[o + 6] = l0; S[o + 7] = l1;
+      S[o + 8] = zb; S[o + 9] = ha; S[o + 10] = 0; S[o + 11] = 0;
       n++;
     };
-    const order = this.plants.slice().sort((a, b) => b.layer - a.layer);
-    for (const p of order) {
-      if (p.x + p.extent < lo || p.x - p.extent > hi) continue;
-      const wsc = ls * (p.layer ? P.backthin : 1), ox = p.x - this.vx, pts = p.pts;
+    const flat = {d: P.camdist, s: 1, sx: 1, y0: this.ground, bright: 1, zb: 0.5};
+    let order = this.plants.map(p => [p, depth ? this._proj(p.z, P) : flat]).filter(v => v[1]);
+    if (depth) order.sort((u, v) => u[1].d - v[1].d);                   // nearest first (depth test does the rest)
+    else order.sort((u, v) => v[0].layer - u[0].layer);                 // original: back layer first
+    this.drawn = 0;
+    for (const [p, pr] of order) {
+      const s = pr.s, X0 = A / 2 + (p.x - cx) * pr.sx, ext = p.extent * s;
+      if (X0 + ext < -0.05 || X0 - ext > A + 0.05) continue;            // culled, state kept
+      this.drawn++;
+      const wsc = ls * (p.layer ? P.backthin : 1) * s, pts = p.pts, y0 = pr.y0, br = pr.bright;
       for (let b = 0; b < p.nb; b++) {
         const g = p.g[b];
         if (g <= 1e-6) continue;
         const w0 = Math.max(p.w0[b] * wsc, hl), w1 = Math.max(p.w1[b] * wsc, hl);
         const base = P.basegray * p.tone * (p.layer ? P.backgray : 1) * (1 - P.twigdim * p.genf[b]);
         const act = Math.abs(p.act[b]), Lb = p.L[b];
-        const lumAt = pos => base + (1 - base) * tg * act * Math.exp(-Math.max(g - pos, 0) * Lb / tl);
+        const lumAt = pos => br * (base + (1 - base) * tg * act * Math.exp(-Math.max(g - pos, 0) * Lb / tl));
         for (let k = 0; k < K_SUB; k++) {
           const f = clamp(g * K_SUB - k, 0, 1);
           if (f <= 0) break;
           const i = p.P(b, k), ax = pts[i], ay = pts[i + 1];
           const bx = ax + (pts[i + 2] - ax) * f, by = ay + (pts[i + 3] - ay) * f;
-          push(ax + ox, ay + ground, bx + ox, by + ground,
-            w0 + (w1 - w0) * (k / K_SUB), w0 + (w1 - w0) * ((k + f) / K_SUB), lumAt(k / K_SUB), lumAt((k + f) / K_SUB));
+          push(X0 + ax * s, y0 + ay * s, X0 + bx * s, y0 + by * s,
+            w0 + (w1 - w0) * (k / K_SUB), w0 + (w1 - w0) * ((k + f) / K_SUB), lumAt(k / K_SUB), lumAt((k + f) / K_SUB), pr.zb, halo);
         }
       }
     }
@@ -1084,26 +1267,36 @@ class Forest {
       const base0 = P.basegray * (1 - P.twigdim * 0.8);
       for (const ln of this.links) {
         if (ln.g <= 1e-6) continue;
-        let xmin = 1e9, xmax = -1e9;
-        for (const q of ln.pts) { xmin = Math.min(xmin, q[0]); xmax = Math.max(xmax, q[0]); }
-        if (xmax < lo || xmin > hi) continue;
         const back = ln.a.layer || ln.b.layer;
         const base = base0 * (back ? P.backgray : 1);
-        const w = Math.max(ln.w * ls * (back ? P.backthin : 1), hl);
         const lumL = pos => base + (1 - base) * tg * Math.abs(ln.act) * Math.exp(-Math.max(ln.g - pos, 0) * ln.L / tl);
+        // every point of a connection is projected at its own depth
+        const sp = [];
+        for (let i = 0; i <= K_SUB; i++) {
+          const pr = depth ? this._proj(ln.zs[i], P) : flat;
+          if (!pr) { sp.push(null); continue; }
+          // plane origin slides from tree a to tree b, so both ends stay on their trees at any parallax
+          const ox = ln.a.x + (ln.b.x - ln.a.x) * i / K_SUB;
+          sp.push([A / 2 + (ox - cx) * pr.sx + (ln.pts[i][0] - ox) * pr.s, pr.y0 + ln.pts[i][1] * pr.s, pr]);
+        }
         for (let k = 0; k < K_SUB; k++) {
           const f = clamp(ln.g * K_SUB - k, 0, 1);
           if (f <= 0) break;
-          const a = ln.pts[k], c = ln.pts[k + 1];
-          push(a[0] - this.vx, a[1] + ground, a[0] + (c[0] - a[0]) * f - this.vx, a[1] + (c[1] - a[1]) * f + ground,
-            w, w, lumL(k / K_SUB), lumL((k + f) / K_SUB));
+          const a = sp[k], c = sp[k + 1];
+          if (!a || !c) continue;
+          if (Math.max(a[0], c[0]) < -0.05 || Math.min(a[0], c[0]) > A + 0.05) continue;
+          const sa = a[2].s, sc = sa + (c[2].s - sa) * f, br = 0.5 * (a[2].bright + c[2].bright);
+          const w = ln.w * ls * (back ? P.backthin : 1);
+          push(a[0], a[1], a[0] + (c[0] - a[0]) * f, a[1] + (c[1] - a[1]) * f,
+            Math.max(w * sa, hl), Math.max(w * sc, hl), br * lumL(k / K_SUB), br * lumL((k + f) / K_SUB),
+            0.5 * (a[2].zb + c[2].zb), 0);
         }
       }
     }
     this.nseg = n;
   }
   /* Same rows as the TouchDesigner diagnostics overlay (ff_core.Forest.diag). */
-  diag() {
+  diag(P_ = this.lastP || DEFAULTS) {
     const a = this.audio, v = this.vision, front = this.plants.filter(p => p.layer === 0).length;
     const nb = this.plants.reduce((s, p) => s + p.nb, 0), nl = this.links.filter(l => l.g > 0).length;
     const sg = x => (x >= 0 ? '+' : '') + x.toFixed(2);
@@ -1113,7 +1306,7 @@ class Forest {
       ['pitch normalised', a.pnorm.toFixed(2)],
       ['level (dB)', `${a.env.toFixed(1)}  floor ${a.nf.toFixed(1)}  gate ${a.g_on.toFixed(0)}/${a.g_off.toFixed(0)}`],
       ['loudness', a.loud.toFixed(2)],
-      ['vocal activity', a.active ? 'ON' : 'off'],
+      ['vocal activity', a.singing ? 'VOICE' : a.active ? (P_.needvoice ? 'sound, no voice (no growth)' : 'ON') : 'off'],
       ['presence', v.present ? 'YES' : 'no'],
       ['body x / foot x', `${v.x.toFixed(2)} / ${v.foot_x.toFixed(2)}`],
       ['velocity (frames/s)', sg(v.vx)],
@@ -1122,13 +1315,17 @@ class Forest {
       ['height / width ratio', `${v.ratio.toFixed(2)} (standing ${(v.stand_h || 0).toFixed(2)})` + (v.clipped ? '  head above frame' : '')],
       ['relative height', v.rel_h.toFixed(2)],
       ['crouch', v.crouch.toFixed(2)],
+      ['head width (depth)', v.headm > 0 ? `${v.headm.toFixed(3)} ${v.dsrc}  median ${v.dm.toFixed(3)}` : 'no reading (holding)'],
+      ['depth calibration', `near ${P_.depthnear.toFixed(3)}  far ${P_.depthfar.toFixed(3)}`],
+      ['distance from camera', `${v.depth.toFixed(2)}  (raw ${v.depth_raw.toFixed(2)}, ${sg(v.vz)}/s)`],
+      ['forest depth', P_.depthon ? `${(this.pz / Math.max(P_.depthworld, 1e-6)).toFixed(2)}  (${P_.depthdir ? 'toward camera' : 'away from camera'} = deeper)` : 'off (flat)'],
       ['camera noise', v.noise.toFixed(3) + (v.calibrating && v.bg !== null ? `  (calibrating ${(v.calProgress * 100).toFixed(0)}%)` : '')],
       ['mode', this.mode],
       ['growth rate', this.grow_rate.toFixed(3)],
       ['erasure rate', this.erase_rate.toFixed(3)],
       ['world position', `${(this.vx / Math.max(this.world_w - A, 1e-6)).toFixed(2)}  (vx ${this.vx.toFixed(2)} / ${(this.world_w - A).toFixed(2)})`],
       ['structures', `${this.plants.length} (${front} front, ${this.plants.length - front} back)  ${nb} branches, ${nl} root links`],
-      ['segments drawn', String(this.nseg)],
+      ['segments drawn', `${this.nseg}  (${this.drawn || 0} trees in view)`],
       ['inactive for (s)', this.absent_t.toFixed(1)],
     ];
   }
@@ -1145,7 +1342,7 @@ const DEFAULTS = {
   basegray: 0.85, twigdim: 0.22, tipglow: 0.6, tiplength: 0.05,
   micsensitivity: 1, gateon: -48, gateoff: -55, attack: 0.12, release: 0.45, pitchconf: 0.55,
   pitchmin: 80, pitchmax: 700, pitchsmooth: 0.15, loudrange: 14, loudsmooth: 0.2, octavehold: 0.15,
-  autogate: 1, gatemargin: 9, gatehyst: 4, loudoffset: 6, pitchlow: 120, pitchhigh: 400, pitchwindow: 0.5,
+  needvoice: 1, floorwin: 20, voicemin: 0.15, voicehold: 0.35, autogate: 1, gatemargin: 9, gatehyst: 4, loudoffset: 6, pitchlow: 120, pitchhigh: 400, pitchwindow: 0.5,
   erasedelay: 0.8,
   detectsens: 0.08, presencemin: 0.01, presencemax: 1, lostgrace: 1, possmooth: 0.06, movesens: 1,
   motionsens: 0.25, deadzone: 0.06, speedfull: 0.6, standmemory: 60, crouchsens: 0.3, crouchdead: 0.15,
@@ -1154,10 +1351,15 @@ const DEFAULTS = {
   growmin: 0.03, growmax: 0.32, sizemin: 0.15, sizemax: 0.82, sizecurve: 0.6, thickmin: 0.0018, thickmax: 0.011,
   spawndelay: 0.35, eraseradius: 0.12, erasespeed: 0.5, falloff: 1.5, spawnspacing: 0.12, growradius: 0.25, cultivateradius: 0.6,
   worldwidth: 5, edgezone: 0.15, scrollspeed: 0.35, absencetimeout: 30,
+  // depth: estimation (head width at the near / far calibration, as a fraction of the frame width), world, projection
+  depthon: 1, depthdir: 1, depthnear: 0.22, depthfar: 0.09, depthsmooth: 0.35, depthrate: 0.8, depthview: 1.2, depthmovesens: 1,
+  depthworld: 2.4, camdist: 1, persp: 1, parallaxon: 1, parallax: 1, eyeheight: 0.3, camsmooth: 0.25, znear: 0.3,
+  depthgamma: 0.55, nearbright: 1.25, depthradius: 0.3, depthspacing: 0.3, backdepth: 0.5, occlusion: 3,
+  testdepth: 0.5, testdepthspeed: 1.2,
   testmode: 0, testvoice: 0, testfreq: 220, testlevel: 0.05, testpresent: 1, testx: 0.5, testspeed: 0.6, testheight: 1,
 };
 
-const api = { A, K_SUB, MAXSEG, VW, VH, RNG, yin, Audio, Vision, shapePitch, generatePlant, Plant, Link, Forest, DEFAULTS, spanFill, mainBody };
+const api = { A, K_SUB, MAXSEG, STRIDE, VW, VH, RNG, yin, Audio, Vision, shapePitch, generatePlant, Plant, Link, Forest, DEFAULTS, spanFill, mainBody };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.FF = api;
 })(typeof window !== 'undefined' ? window : globalThis);

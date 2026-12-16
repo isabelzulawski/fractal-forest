@@ -29,6 +29,13 @@ small,.note{color:var(--dim);font-size:13px}
 #hud b{color:#fff;font-weight:600;display:inline-block;min-width:104px}
 #hud label{display:flex;gap:10px;align-items:center;margin-top:6px}
 #hud input{width:140px;accent-color:#fff}
+#hud input[type=checkbox]{width:auto;margin:0}
+#hud .hh{margin-top:10px;color:#8c8c8c}
+#hud .hbtn{display:flex;gap:10px;margin:10px 0 4px}
+#hud .hbtn .px{font-size:12px;padding:8px 10px;min-height:32px}
+#hud .note{margin-top:6px}
+#msgt{white-space:pre-line}
+#msg.big{font-size:clamp(28px,4.5vw,64px);line-height:1.3;bottom:auto;top:50%;transform:translate(-50%,-50%)}
 .btns{justify-content:center}
 #intro{background:transparent;place-items:initial}
 h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
@@ -46,6 +53,9 @@ button.px:hover,button.px:focus-visible{--line:#fff;--fill:#fff;--ink:#000;outli
 .tw path{fill:var(--fill);stroke:var(--line);stroke-width:1;stroke-linejoin:round;transition:fill .2s,stroke .2s}
 #intro .btns{gap:20px}
 #intro .px{font-size:17px;padding:15px 24px}
+#intro .drow{flex-basis:100%;display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:4px}
+#intro .px.dopt{font-size:13px;padding:9px 16px}
+#intro .dnote{font-family:var(--mono);font-size:12px;color:#8c8c8c;text-align:center}
 #keys{position:fixed;right:12px;bottom:12px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;opacity:0;transition:opacity .4s}
 #keys.show,#keys:hover,#keys:focus-within{opacity:1}
 body.idle{cursor:none}
@@ -72,6 +82,7 @@ body.idle{cursor:none}
   <div class="btns">
     <button id="go" class="px ghost">start with camera and microphone</button>
     <button id="demo" class="px ghost">try with the mouse</button>
+    <div class="drow"><button id="dopt" class="px ghost dopt"></button><div class="dnote" id="dnote"></div></div>
   </div>
   </div>
 </div>
@@ -85,8 +96,13 @@ body.idle{cursor:none}
 <script src="forest-core.js"></script>
 <script>
 {
-const {A, MAXSEG, VW, VH, Forest, DEFAULTS} = FF;
+const {A, MAXSEG, STRIDE, VW, VH, Forest, DEFAULTS} = FF;
 const P = Object.assign({}, DEFAULTS);
+// depth is an option: off (the original flat forest) unless chosen on the title screen, Settings or Z; remembered
+const DOPT = 'branches.depthon';
+const savedDepthOn = () => { try { return localStorage.getItem(DOPT) === '1' ? 1 : 0; } catch (e) { return 0; } };
+P.depthon = savedDepthOn();
+function setDepthOn(v) { P.depthon = v ? 1 : 0; try { localStorage.setItem(DOPT, String(P.depthon)); } catch (e) {} }
 const $ = id => document.getElementById(id);
 const glc = $('gl'), silc = $('sil'), video = $('cam');
 let forest = null, mode = null, showSil = true, showStats = true, showHud = false, analyser = null, abuf = null;
@@ -94,23 +110,26 @@ let forest = null, mode = null, showSil = true, showStats = true, showHud = fals
 // ------------------------------------------------------------------ WebGL: instanced tapered capsules
 const gl = glc.getContext('webgl2', {antialias: false, alpha: false, premultipliedAlpha: false});
 const VS = `#version 300 es
-in vec2 corner; in vec4 seg; in vec4 rl;
-uniform float px; uniform float aw;
-out vec2 world; flat out vec4 vseg; flat out vec2 rad; flat out vec2 lum;
+in vec2 corner; in vec4 seg; in vec4 rl; in vec4 ex;
+uniform float px; uniform float aw; uniform float hs;
+out vec2 world; flat out vec4 vseg; flat out vec2 rad; flat out vec2 lum; flat out vec2 zh;
 void main(){
   vec2 a = seg.xy, b = seg.zw;
-  float r = max(max(rl.x, rl.y), px*0.5) + px*1.5;
+  float r = max(max(rl.x, rl.y), px*0.5) + px*(1.5 + ex.y*hs);
   vec2 d = b - a; float L = length(d);
   vec2 dir = L > 1e-7 ? d / L : vec2(0.0, 1.0);
   vec2 nrm = vec2(-dir.y, dir.x);
   vec2 pos = mix(a - dir*r, b + dir*r, corner.y + 0.5) + nrm * (corner.x*2.0) * r;
   gl_Position = vec4(pos.x/aw*2.0-1.0, pos.y*2.0-1.0, 0.0, 1.0);
-  world = pos; vseg = seg; rad = rl.xy; lum = rl.zw;
+  world = pos; vseg = seg; rad = rl.xy; lum = rl.zw; zh = vec2(ex.x, ex.y*hs);
 }`;
 const FS = `#version 300 es
 precision highp float;
-in vec2 world; flat in vec4 vseg; flat in vec2 rad; flat in vec2 lum;
+in vec2 world; flat in vec4 vseg; flat in vec2 rad; flat in vec2 lum; flat in vec2 zh;
 uniform float px; out vec4 o;
+// zh.x: depth of the tree's plane (0 near .. 1 far); zh.y: occlusion halo in px (scaled from 1080p). A halo pixel draws nothing
+// (black under MAX blending) but writes depth just behind the plane (~0.05 world units), so farther wood drawn later is hidden while
+// the tree's own branches (same plane, within the offset) still cross each other.
 void main(){
   vec2 a = vseg.xy, ba = vseg.zw - a;
   float h = clamp(dot(world - a, ba) / max(dot(ba, ba), 1e-12), 0.0, 1.0);
@@ -118,8 +137,12 @@ void main(){
   float dist = length(world - (a + ba*h)) - max(r, px*0.5);
   float cov = clamp(0.5 - dist/px, 0.0, 1.0) * min(1.0, r/(px*0.5));
   float l = clamp(mix(lum.x, lum.y, h), 0.0, 1.0) * cov;
-  if (l < 0.004) discard;
+  if (l < 0.004) {
+    if (zh.y > 0.0 && dist < zh.y * px) { o = vec4(0.0, 0.0, 0.0, 1.0); gl_FragDepth = zh.x + 0.006; return; }
+    discard;
+  }
   o = vec4(vec3(l), 1.0);
+  gl_FragDepth = zh.x;
 }`;
 function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(s); return s; }
 const prog = gl.createProgram();
@@ -130,12 +153,15 @@ const qb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, qb);
 gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-.5,-.5, .5,-.5, -.5,.5, .5,.5]), gl.STATIC_DRAW);
 const locC = gl.getAttribLocation(prog, 'corner'); gl.enableVertexAttribArray(locC); gl.vertexAttribPointer(locC, 2, gl.FLOAT, false, 0, 0);
 const ib = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, ib);
-gl.bufferData(gl.ARRAY_BUFFER, MAXSEG * 32, gl.DYNAMIC_DRAW);
-const locS = gl.getAttribLocation(prog, 'seg'), locR = gl.getAttribLocation(prog, 'rl');
-gl.enableVertexAttribArray(locS); gl.vertexAttribPointer(locS, 4, gl.FLOAT, false, 32, 0); gl.vertexAttribDivisor(locS, 1);
-gl.enableVertexAttribArray(locR); gl.vertexAttribPointer(locR, 4, gl.FLOAT, false, 32, 16); gl.vertexAttribDivisor(locR, 1);
-const uPx = gl.getUniformLocation(prog, 'px'), uAw = gl.getUniformLocation(prog, 'aw');
+gl.bufferData(gl.ARRAY_BUFFER, MAXSEG * STRIDE * 4, gl.DYNAMIC_DRAW);
+const locS = gl.getAttribLocation(prog, 'seg'), locR = gl.getAttribLocation(prog, 'rl'), locE = gl.getAttribLocation(prog, 'ex');
+const SB = STRIDE * 4;
+gl.enableVertexAttribArray(locS); gl.vertexAttribPointer(locS, 4, gl.FLOAT, false, SB, 0); gl.vertexAttribDivisor(locS, 1);
+gl.enableVertexAttribArray(locR); gl.vertexAttribPointer(locR, 4, gl.FLOAT, false, SB, 16); gl.vertexAttribDivisor(locR, 1);
+gl.enableVertexAttribArray(locE); gl.vertexAttribPointer(locE, 4, gl.FLOAT, false, SB, 32); gl.vertexAttribDivisor(locE, 1);
+const uPx = gl.getUniformLocation(prog, 'px'), uAw = gl.getUniformLocation(prog, 'aw'), uHs = gl.getUniformLocation(prog, 'hs');
 gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE, gl.ONE);
+gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
 
 let vp = {x: 0, y: 0, w: 1, h: 1};
 function resize() {
@@ -152,14 +178,14 @@ addEventListener('resize', resize); resize();
 function drawInst(inst, n) {
   if (!n) return;
   gl.bindBuffer(gl.ARRAY_BUFFER, ib);
-  gl.bufferSubData(gl.ARRAY_BUFFER, 0, inst, 0, n * 8);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, inst, 0, n * STRIDE);
   gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
 }
 function draw() {
   gl.viewport(0, 0, glc.width, glc.height);
-  gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.clearColor(0, 0, 0, 1); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.viewport(vp.x, vp.y, vp.w, vp.h);
-  gl.uniform1f(uPx, 1 / vp.h); gl.uniform1f(uAw, A);
+  gl.uniform1f(uPx, 1 / vp.h); gl.uniform1f(uAw, A); gl.uniform1f(uHs, vp.h / 1080);   // halo given in 1080p pixels
   if (forest) drawInst(forest.inst, forest.nseg);
   if (T.state !== 'off') drawInst(T.inst, T.n);
 }
@@ -169,7 +195,7 @@ function draw() {
 // small trees from the same recursive rule sprout from its edges along the outward normal: crowns from the
 // tops of letters, roots from the bottoms, twigs from the sides. They unfold left to right with the forest's
 // tip glow; pressing start runs them backward, finest twigs first, like silent erasure.
-const T = {inst: new Float32Array(160000 * 8), n: 0, seg: [], plants: [], t: 0, state: 'off', fade: 0};
+const T = {inst: new Float32Array(160000 * STRIDE), n: 0, seg: [], plants: [], t: 0, state: 'off', fade: 0};
 const TP = Object.assign({}, DEFAULTS, {roots: 0, maxbranches: 420, randomness: 0.3});
 async function buildTitle() {
   try { await Promise.race([document.fonts.load('300 200px "Hanken Grotesk"'), new Promise(r => setTimeout(r, 1500))]); } catch (e) {}
@@ -250,8 +276,9 @@ function stepTitle(dt) {
   if (T.state === 'grow') T.fade = Math.min(1, T.t / 0.8);
   else T.fade = Math.max(0, T.fade - dt / 0.7);
   for (const [ax, ay, bx, by] of T.seg) {
-    const o = n++ * 8, l = 0.55 * T.fade;
+    const o = n++ * STRIDE, l = 0.55 * T.fade;
     S[o] = ax; S[o + 1] = ay; S[o + 2] = bx; S[o + 3] = by; S[o + 4] = S[o + 5] = 0.0012; S[o + 6] = S[o + 7] = l;
+    S[o + 8] = 0.01; S[o + 9] = 0;
   }
   let alive = false;
   for (const tr of T.plants) {
@@ -271,7 +298,8 @@ function stepTitle(dt) {
         const f = Math.min(1, Math.max(0, g * 3 - k));
         if (f <= 0 || n >= 160000) break;
         const i = (b * 4 + k) * 2, ax = pts[i], ay = pts[i + 1];
-        const ex = ax + (pts[i + 2] - ax) * f, ey = ay + (pts[i + 3] - ay) * f, o = n++ * 8;
+        const ex = ax + (pts[i + 2] - ax) * f, ey = ay + (pts[i + 3] - ay) * f, o = n++ * STRIDE;
+        S[o + 8] = 0.01; S[o + 9] = 0;
         S[o] = tr.bx + cs * ax - sn * ay; S[o + 1] = tr.by + sn * ax + cs * ay;
         S[o + 2] = tr.bx + cs * ex - sn * ey; S[o + 3] = tr.by + sn * ex + cs * ey;
         S[o + 4] = w0 + (w1 - w0) * k / 3; S[o + 5] = w0 + (w1 - w0) * (k + f) / 3;
@@ -378,7 +406,9 @@ function grabFrame(now) {
   const vw = video.videoWidth, vh = video.videoHeight;
   let sw = vw, shh = Math.round(vw / A);
   if (shh > vh) { shh = vh; sw = Math.round(vh * A); }
-  cctx.setTransform(-1, 0, 0, 1, VW, 0);
+  // laptop: the camera faces you, so mirror it like a mirror. projection: the camera is behind you and already
+  // sees left and right the way you do, so it is used as it is.
+  if (setup === 'projection') cctx.setTransform(1, 0, 0, 1, 0, 0); else cctx.setTransform(-1, 0, 0, 1, VW, 0);
   cctx.drawImage(video, (vw - sw) / 2, (vh - shh) / 2, sw, shh, 0, 0, VW, VH);
   const d = cctx.getImageData(0, 0, VW, VH).data;
   for (let r = 0; r < VH; r++) {
@@ -421,6 +451,7 @@ async function startLive() {
   abuf = new Float32Array(2048);
   forest = new Forest(ac.sampleRate);
   forest.reset_all(P);
+  Object.assign(P, liveDepth());
   mode = 'live';
   setupKeys();
   recalibrate();
@@ -440,22 +471,107 @@ function recalibrate() {
 }
 let calHold = false, calWasOn = false;
 
+// depth calibration for the live camera: apparent head width at the near and far ends of the space, and which way
+// is "deeper". Kept in this browser (localStorage) so it survives a reload.
+const DKEY = 'branches.depth.v1';
+// Two setups. laptop: camera at the screen, facing you; walking toward the screen = toward the camera.
+// projection: camera behind you, facing the projection; walking toward the projection = away from the camera.
+// Either way, walking toward the image carries you deeper into the forest.
+let setup = 'laptop';
+function liveDepth() {
+  const d = {depthnear: DEFAULTS.depthnear, depthfar: DEFAULTS.depthfar, setup: 'laptop'};
+  try { Object.assign(d, JSON.parse(localStorage.getItem(DKEY) || '{}')); } catch (e) {}
+  setup = d.setup === 'projection' ? 'projection' : 'laptop';
+  return {depthnear: d.depthnear, depthfar: d.depthfar, depthdir: setup === 'laptop' ? 1 : 0};
+}
+function saveDepth() {
+  if (mode !== 'live') return;
+  try { localStorage.setItem(DKEY, JSON.stringify({depthnear: P.depthnear, depthfar: P.depthfar, setup})); } catch (e) {}
+}
+function setSetup(v) {
+  if (mode !== 'live' || v === setup) return;
+  setup = v; P.depthdir = v === 'laptop' ? 1 : 0;
+  saveDepth();
+  if (showHud) buildHud();
+  // the room was learned the other way round, so learn it again
+  recalibrate();
+  setTimeout(() => say(v === 'laptop' ? 'Laptop setup: camera facing you' : 'Projection setup: camera behind you', 2500), 6200);
+}
+// Hands-free: after a key press there is a countdown to walk into place, then two seconds of readings are
+// measured and their median stored. K runs near then far in one go; N / M do one end. Any of them again cancels.
+let calRun = 0;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+function big(on) { $('msg').classList.toggle('big', on); }
+async function measureEnd(which, run, secs) {
+  const where = which === 'near' ? 'the NEAR end (closest to the camera)' : 'the FAR end (farthest from the camera)';
+  for (let n = secs; n > 0; n--) { if (run !== calRun) return null; say(`Walk to ${where}\nand face the camera… ${n}`); await wait(1000); }
+  const got = [];
+  for (let i = 0; i < 20; i++) {                       // 2 s, ten readings a second
+    if (run !== calRun) return null;
+    say(`Stand still — measuring ${which}…`);
+    const v = forest.vision;
+    if (v.present && v.dm > 0) got.push(v.dm);
+    await wait(100);
+  }
+  if (got.length < 8) { say(`Couldn’t see you at the ${which} end — calibration stopped`, 4000); return null; }
+  got.sort((a, b) => a - b);
+  return got[got.length >> 1];
+}
+async function calDepth(which) {
+  if (mode !== 'live') return;
+  if (calRun % 2 === 1) { calRun++; big(false); say('Depth calibration cancelled', 2000); return; }   // a run is in progress
+  const run = ++calRun;                                  // odd = running
+  big(true);
+  const old = {near: P.depthnear, far: P.depthfar};
+  const res = {...old};
+  for (const end of which === 'both' ? ['near', 'far'] : [which]) {
+    const m = await measureEnd(end, run, end === 'far' || which !== 'both' ? 8 : 5);
+    if (m === null) { if (run === calRun) { calRun++; big(false); } return; }
+    res[end] = m;
+    if (which === 'both' && end === 'near') { say(`Near set (head ${m.toFixed(3)})`); await wait(1200); if (run !== calRun) return; }
+  }
+  calRun++; big(false);
+  if (res.near < res.far * 1.15) {                       // the two ends must differ clearly, or depth would be noise
+    say(`Near and far look almost the same (${res.near.toFixed(3)} vs ${res.far.toFixed(3)}).\nMove further apart and try again — nothing was changed.`, 6000);
+    return;
+  }
+  P.depthnear = res.near; P.depthfar = res.far;
+  saveDepth();
+  say(`Depth calibrated — near ${res.near.toFixed(3)}, far ${res.far.toFixed(3)}`, 4000);
+  if (showHud) buildHud();
+}
+
 function startDemo() {
   forest = new Forest(48000);
   forest.reset_all(P);
   P.testmode = 1; P.testpresent = 1; P.testvoice = 0;
+  // the synthetic visitor's head is 0.07 of the frame wide at the near end and 0.07 / 2.2 at the far end (2.2 x as far)
+  P.depthnear = 0.07; P.depthfar = 0.07 / 2.2;
+  P.presencemin = 0.004;          // a crouching synthetic visitor at the far end covers only ~0.9 % of the frame
   mode = 'demo';
   setupKeys();
+  say('mouse left / right: walk' + (P.depthon ? '  \u00b7  up / down: deeper / nearer' : '') + '\n' +
+      'hold click or space: sing  \u00b7  wheel: loudness\n' +
+      '\u2191 \u2193: pitch  \u00b7  shift: crouch', 9000);
 }
 
 // demo controls
-let demoVol = 0.6;
+let demoVol = 0.6, demoPitch = 0.4;
+// mouse: x = position across the room, y = depth (higher on screen = deeper into the forest, as the horizon is).
+// The synthetic visitor walks to that distance from the camera, and the forest reads it back through the same
+// head-width depth estimate the camera uses.
 function demoPointer(e) {
   if (mode !== 'demo') return;
   P.testx = Math.min(0.95, Math.max(0.05, e.clientX / innerWidth));
-  const yv = 1 - e.clientY / innerHeight;
-  P.testfreq = 120 * Math.pow(400 / 120, Math.min(1, Math.max(0, yv)));
+  const up = Math.min(1, Math.max(0, (1 - e.clientY / innerHeight - 0.08) / 0.84));
+  P.testdepth = P.depthdir ? 1 - up : up;
 }
+function setPitch(v, quiet = false) {
+  demoPitch = Math.min(1, Math.max(0, v));
+  P.testfreq = 120 * Math.pow(400 / 120, demoPitch);
+  if (!quiet) say(`Pitch ${Math.round(P.testfreq)} Hz`, 1200);
+}
+setPitch(0.4, true);
 addEventListener('pointermove', demoPointer);
 // control buttons appear while the mouse moves (or is over them) and fade out after 2 s of stillness
 let keysTimer = null;
@@ -498,6 +614,14 @@ addEventListener('keydown', e => {
   else if (k === 'c') recalibrate();
   else if (k === 'r') { forest.reset_all(P); say('Forest cleared', 1500); }
   else if (k === ' ' && mode === 'demo') { P.testvoice = 1; e.preventDefault(); }
+  else if (k === 'arrowup' && mode === 'demo') { setPitch(demoPitch + 1 / 12); e.preventDefault(); }
+  else if (k === 'arrowdown' && mode === 'demo') { setPitch(demoPitch - 1 / 12); e.preventDefault(); }
+  else if (k === 'z') { setDepthOn(!P.depthon); say(P.depthon ? 'Depth on' : 'Depth off (flat original)', 1500); if (showHud) buildHud(); }
+  else if (k === 'p') { P.parallaxon = P.parallaxon ? 0 : 1; say(P.parallaxon ? 'Parallax on' : 'Parallax off', 1500); if (showHud) buildHud(); }
+  else if (k === 'k' && mode === 'live') calDepth('both');
+  else if (k === 'l' && mode === 'live') setSetup(setup === 'laptop' ? 'projection' : 'laptop');
+  else if (k === 'n' && mode === 'live') calDepth('near');
+  else if (k === 'm' && mode === 'live') calDepth('far');
   else if (k === 'shift' && mode === 'demo') P.testheight = 0.55;
 });
 addEventListener('keyup', e => {
@@ -508,12 +632,35 @@ addEventListener('keyup', e => {
 
 // ------------------------------------------------------------------ HUD (diagnostics + two live controls)
 function buildHud() {
+  const sl = (id, label, min, max, step, key, f = v => v, g = v => v) =>
+    `<label>${label} <input id="${id}" data-k="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${g(P[key])}"></label>`;
+  const ck = (id, label, key) => `<label><input id="${id}" type="checkbox" ${P[key] ? 'checked' : ''}> ${label}</label>`;
   $('hud').innerHTML =
-    `<label>Mic sensitivity <input id="ms" type="range" min="0.25" max="4" step="0.05" value="${P.micsensitivity}"></label>` +
-    `<label>Body detection <input id="ds" type="range" min="0.02" max="0.2" step="0.005" value="${0.22 - P.detectsens}"></label>` +
+    (mode === 'live' ? sl('ms', 'Mic sensitivity', 0.25, 4, 0.05, 'micsensitivity') +
+      `<label>Body detection <input id="ds" type="range" min="0.02" max="0.2" step="0.005" value="${0.22 - P.detectsens}"></label>` +
+      ck('nv', 'Grow only for a voice (not noise)', 'needvoice') : '') +
+    `<div class="hh">depth</div>` +
+    ck('dz', 'Depth (Z)', 'depthon') + ck('dp', 'Parallax (P)', 'parallaxon') +
+    (mode === 'live'
+      ? `<div class="note">setup (L)</div><div class="hbtn"><button id="su" class="px ghost">${setup === 'laptop' ? '\u25cf ' : ''}Laptop</button><button id="sp" class="px ghost">${setup === 'projection' ? '\u25cf ' : ''}Projection</button></div>` +
+        `<div class="note">${setup === 'laptop' ? 'camera at the screen, facing you' : 'camera behind you, facing the projection'}</div>`
+      : '') +
+    (mode === 'live' ? `<div class="hbtn"><button id="ck" class="px ghost">Calibrate depth (K)</button></div>` +
+      `<div class="hbtn"><button id="cn" class="px ghost">Near only (N)</button><button id="cf" class="px ghost">Far only (M)</button></div>` +
+      `<div class="note">near ${P.depthnear.toFixed(3)} · far ${P.depthfar.toFixed(3)} (head width / frame)</div>` : '') +
+    sl('dv', 'Depth view easing (s)', 0, 4, 0.1, 'depthview') +
+    sl('sm', 'Depth smoothing', 0, 1.5, 0.05, 'depthsmooth') +
+    sl('pe', 'Perspective', 0, 1.5, 0.05, 'persp') +
+    sl('pa', 'Parallax', 0, 1.5, 0.05, 'parallax') +
+    sl('er', 'Depth erase radius', 0.05, 1, 0.01, 'depthradius') +
     `<div class="note">R clears the forest</div>`;
-  $('ms').oninput = e => { P.micsensitivity = +e.target.value; };
-  $('ds').oninput = e => { P.detectsens = 0.22 - +e.target.value; };
+  for (const el of $('hud').querySelectorAll('input[data-k]')) el.oninput = e => { P[e.target.dataset.k] = +e.target.value; };
+  if ($('ds')) $('ds').oninput = e => { P.detectsens = 0.22 - +e.target.value; };
+  $('dz').onchange = e => { setDepthOn(e.target.checked); };
+  if ($('nv')) $('nv').onchange = e => { P.needvoice = e.target.checked ? 1 : 0; };
+  $('dp').onchange = e => { P.parallaxon = e.target.checked ? 1 : 0; };
+  if ($('su')) { $('su').onclick = () => setSetup('laptop'); $('sp').onclick = () => setSetup('projection'); }
+  if ($('cn')) { $('ck').onclick = () => calDepth('both'); $('cn').onclick = () => calDepth('near'); $('cf').onclick = () => calDepth('far'); twigAll($('hud')); }
 }
 let hudT = 0;
 
@@ -546,6 +693,12 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
+const showDopt = () => {
+  $('dopt').textContent = P.depthon ? '\u25cf depth: on' : '\u25cb depth: off';
+  $('dnote').textContent = P.depthon ? 'walk nearer and further to move through the forest' : 'the forest stays flat; turn depth on to walk into it';
+};
+showDopt();
+$('dopt').onclick = () => { setDepthOn(!P.depthon); showDopt(); };
 $('go').onclick = () => { leaveTitle(); startLive(); };
 $('demo').onclick = () => { leaveTitle(); startDemo(); };
 window.__ff = () => ({forest, P});
