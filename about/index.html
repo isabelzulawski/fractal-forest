@@ -50,7 +50,8 @@ figure img{display:block;width:100%;height:auto;background:#0a0a0a}
 figcaption{font-size:12px;color:var(--grey);padding:10px 0 0;line-height:1.55}
 figcaption b{color:#ddd;font-weight:400}
 .grid{display:grid;gap:34px 22px;margin-top:40px}
-.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}
+.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}
+figure video.clip{display:block;width:100%;height:auto;background:#0a0a0a}
 .wide{grid-column:1/-1}
 .zoom{cursor:zoom-in}
 
@@ -125,6 +126,7 @@ figure.inline{margin:6px 0 26px;max-width:520px}
   body{font-size:17px}
   section{padding:80px 0}
   .g2,.g3,.algos,.demo{grid-template-columns:1fr}
+  .g4{grid-template-columns:1fr 1fr}
   .chapter{grid-template-columns:1fr;gap:6px}
   .stats{grid-template-columns:1fr 1fr}
   h2{font-size:32px}
@@ -246,6 +248,10 @@ figure.inline{margin:6px 0 26px;max-width:520px}
       <p><a href="https://github.com/isabelzulawski/inkling"><em>Inkling</em></a> was my first try at executing a piece like this.</p>
     </div>
   </div>
+  <div class="grid" style="margin-top:34px">
+    <figure class="wide"><video class="clip" src="vid/inkling.mp4" poster="vid/inkling.jpg" muted loop playsinline preload="none"></video>
+      <figcaption><b><em>Inkling</em>.</b> A line drawn on the staff is played back as sound, then stretched and reshaped.</figcaption></figure>
+  </div>
 
   <!-- vi -->
   <div class="insp">
@@ -260,6 +266,16 @@ figure.inline{margin:6px 0 26px;max-width:520px}
       <figcaption><b>The midpoint plan.</b></figcaption></figure>
     <figure><img class="zoom" src="img/y_prototype.jpg" alt="Laptop running a tone generator, wired through a breadboard amplifier to a bare speaker, with a multimeter" loading="lazy">
       <figcaption><b>The start of the cymatics prototype.</b></figcaption></figure>
+  </div>
+  <div class="grid g4" style="margin-top:34px">
+    <figure><video class="clip" src="vid/cym_salt.mp4" poster="vid/cym_salt.jpg" muted loop playsinline preload="none"></video>
+      <figcaption><b>Sugar on cling wrap</b> over the speaker.</figcaption></figure>
+    <figure><video class="clip" src="vid/cym_wrap.mp4" poster="vid/cym_wrap.jpg" muted loop playsinline preload="none"></video>
+      <figcaption><b>Cling wrap</b> taped across the cone.</figcaption></figure>
+    <figure><video class="clip" src="vid/cym_foil.mp4" poster="vid/cym_foil.jpg" muted loop playsinline preload="none"></video>
+      <figcaption><b>Foil</b> instead of cling wrap.</figcaption></figure>
+    <figure><video class="clip" src="vid/cym_chladni.mp4" poster="vid/cym_chladni.jpg" muted loop playsinline preload="none"></video>
+      <figcaption><b>Sand on a Chladni plate.</b></figcaption></figure>
   </div>
   <div class="insp" style="padding-top:34px">
     <div class="when"></div>
@@ -501,7 +517,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape') lb.classList.remove('
 
 // clips play while on screen
 const vio = new IntersectionObserver(es => es.forEach(e => { const v = e.target; if (e.isIntersecting) { v.preload = 'auto'; v.play().catch(() => {}); } else v.pause(); }), {threshold: 0.25});
-document.querySelectorAll('table.maps video').forEach(v => vio.observe(v));
+document.querySelectorAll('table.maps video, figure video.clip').forEach(v => vio.observe(v));
 
 // ---- live demo: the piece's own generatePlant, unfolded parent-first and run backward to erase
 const cv = document.getElementById('tree'), ctx = cv.getContext('2d');
