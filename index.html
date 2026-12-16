@@ -53,9 +53,6 @@ button.px:hover,button.px:focus-visible{--line:#fff;--fill:#fff;--ink:#000;outli
 .tw path{fill:var(--fill);stroke:var(--line);stroke-width:1;stroke-linejoin:round;transition:fill .2s,stroke .2s}
 #intro .btns{gap:20px}
 #intro .px{font-size:17px;padding:15px 24px}
-#intro .drow{flex-basis:100%;display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:4px}
-#intro .px.dopt{font-size:13px;padding:9px 16px}
-#intro .dnote{font-family:var(--mono);font-size:12px;color:#8c8c8c;text-align:center}
 #keys{position:fixed;right:12px;bottom:12px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;opacity:0;transition:opacity .4s}
 #keys.show,#keys:hover,#keys:focus-within{opacity:1}
 body.idle{cursor:none}
@@ -82,7 +79,6 @@ body.idle{cursor:none}
   <div class="btns">
     <button id="go" class="px ghost">start with camera and microphone</button>
     <button id="demo" class="px ghost">try with the mouse</button>
-    <div class="drow"><button id="dopt" class="px ghost dopt"></button><div class="dnote" id="dnote"></div></div>
   </div>
   </div>
 </div>
@@ -102,7 +98,13 @@ const P = Object.assign({}, DEFAULTS);
 const DOPT = 'branches.depthon';
 const savedDepthOn = () => { try { return localStorage.getItem(DOPT) === '1' ? 1 : 0; } catch (e) { return 0; } };
 P.depthon = savedDepthOn();
-function setDepthOn(v) { P.depthon = v ? 1 : 0; try { localStorage.setItem(DOPT, String(P.depthon)); } catch (e) {} }
+function setDepthOn(v) { P.depthon = v ? 1 : 0; try { localStorage.setItem(DOPT, String(P.depthon)); } catch (e) {} depthLabel(); }
+function depthLabel() { const t = document.getElementById('kzt'); if (t) { t.textContent = P.depthon ? 'Depth: on (Z)' : 'Depth: off (Z)'; t.parentElement.setAttribute('aria-label', t.textContent); } }
+function toggleDepth() {
+  setDepthOn(!P.depthon);
+  say(P.depthon ? 'Depth on: walk nearer and further to move through the forest' : 'Depth off (flat forest)', 2000);
+  if (showHud) buildHud();
+}
 const $ = id => document.getElementById(id);
 const glc = $('gl'), silc = $('sil'), video = $('cam');
 let forest = null, mode = null, showSil = true, showStats = true, showHud = false, analyser = null, abuf = null;
@@ -597,9 +599,11 @@ addEventListener('wheel', e => {
 function setupKeys() {
   $('keys').hidden = false; $('meter').hidden = false;
   $('keys').innerHTML = (mode === 'live' ? '<button id="kc" class="px ghost">Recalibrate (C)</button>' : '') +
-    '<button id="ks" class="px ghost">Silhouette (S)</button><button id="kd" class="px ghost">Stats (D)</button><button id="kt" class="px ghost">Settings</button><button id="kf" class="px ghost">Fullscreen (F)</button>';
+    '<button id="kz" class="px ghost"><span id="kzt"></span></button><button id="ks" class="px ghost">Silhouette (S)</button><button id="kd" class="px ghost">Stats (D)</button><button id="kt" class="px ghost">Settings</button><button id="kf" class="px ghost">Fullscreen (F)</button>';
   twigAll($('keys'));
   if ($('kc')) $('kc').onclick = recalibrate;
+  $('kz').onclick = () => toggleDepth();
+  depthLabel();
   $('ks').onclick = () => { showSil = !showSil; };
   $('kd').onclick = () => { showStats = !showStats; };
   $('kt').onclick = () => { showHud = !showHud; if (showHud) buildHud(); $('hud').hidden = !showHud; };
@@ -616,7 +620,7 @@ addEventListener('keydown', e => {
   else if (k === ' ' && mode === 'demo') { P.testvoice = 1; e.preventDefault(); }
   else if (k === 'arrowup' && mode === 'demo') { setPitch(demoPitch + 1 / 12); e.preventDefault(); }
   else if (k === 'arrowdown' && mode === 'demo') { setPitch(demoPitch - 1 / 12); e.preventDefault(); }
-  else if (k === 'z') { setDepthOn(!P.depthon); say(P.depthon ? 'Depth on' : 'Depth off (flat original)', 1500); if (showHud) buildHud(); }
+  else if (k === 'z') toggleDepth();
   else if (k === 'p') { P.parallaxon = P.parallaxon ? 0 : 1; say(P.parallaxon ? 'Parallax on' : 'Parallax off', 1500); if (showHud) buildHud(); }
   else if (k === 'k' && mode === 'live') calDepth('both');
   else if (k === 'l' && mode === 'live') setSetup(setup === 'laptop' ? 'projection' : 'laptop');
@@ -693,12 +697,6 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-const showDopt = () => {
-  $('dopt').textContent = P.depthon ? '\u25cf depth: on' : '\u25cb depth: off';
-  $('dnote').textContent = P.depthon ? 'walk nearer and further to move through the forest' : 'the forest stays flat; turn depth on to walk into it';
-};
-showDopt();
-$('dopt').onclick = () => { setDepthOn(!P.depthon); showDopt(); };
 $('go').onclick = () => { leaveTitle(); startLive(); };
 $('demo').onclick = () => { leaveTitle(); startDemo(); };
 window.__ff = () => ({forest, P});
