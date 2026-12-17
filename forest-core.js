@@ -1082,19 +1082,32 @@ class Forest {
     // camera behind the participant, who walks toward the projection)
     // the view follows depth gently (depthview s); the tracker itself stays quick, so walking in depth still counts
     // as movement. Someone (re)appearing snaps there.
-    // LOOKING LEFT / RIGHT: raising an arm turns the view like turning your head; you stay where you are. Left arm up
-    // = look left (up to lookangle deg), right arm = look right, arm down (or both up, or nobody there) = look ahead
-    // again. The view turns at most turnspeed deg/s, easing in over looktime s. Needs depth (the forest is flat
-    // without it). Until anyone turns, the original mapping below is used unchanged.
+    // LOOKING LEFT / RIGHT: raising an arm turns the view like turning your head; you stay where you are. Needs
+    // depth (the forest is flat without it). Until anyone turns, the original mapping below is used unchanged.
+    // armlatch 1 (default): holding the left arm up keeps turning left (armturnrate deg/s at full height), the right
+    // arm right; lowering it stops and the view STAYS turned. Both arms up = turn back to straight ahead.
+    // armlatch 0: the view turns to (up to) lookangle while the arm is up and looks ahead again when it comes down.
+    // Either way nobody there (or depth / steering off) = back to straight ahead, at most turnspeed deg/s.
     {
       const sl = smoothstep(0.3, 0.8, V.arm_l), sr = smoothstep(0.3, 0.8, V.arm_r);
       const on = P.armsteer && P.depthon && V.present;
-      // arms swing while walking (sideways or in depth): then the look is held, not changed
+      // arms swing while walking (sideways or in depth): then the view is held, not changed
       const walking = Math.max(Math.abs(V.vx), Math.abs(V.vz)) > P.turnwalk;
       this.walk_t = walking ? 0.4 : Math.max(0, (this.walk_t || 0) - dt);
-      if (on && V.arm_ok && !this.walk_t) this.look = (sr - sl) * P.lookangle;   // no reading (head above the frame): hold
-      else if (!on) this.look = 0;
-      const want = clamp((this.look - this.yaw * 180 / PI) / Math.max(P.looktime, 0.05), -P.turnspeed, P.turnspeed);
+      const ydeg = this.yaw * 180 / PI, toward = a => clamp((a - ydeg) / Math.max(P.looktime, 0.05), -P.turnspeed, P.turnspeed);
+      let want;
+      if (P.armlatch) {
+        const reading = on && V.arm_ok && !this.walk_t;
+        if (!on) want = toward(0);
+        else if (reading && sl > 0.5 && sr > 0.5) want = toward(0);                  // both up: face ahead again
+        else if (reading) want = (sr - sl) * P.armturnrate;                         // one up: keep turning; down: stay
+        else want = 0;                                                              // walking / no reading: hold
+        this.look = ydeg;
+      } else {
+        if (on && V.arm_ok && !this.walk_t) this.look = (sr - sl) * P.lookangle;   // no reading (head above the frame): hold
+        else if (!on) this.look = 0;
+        want = toward(this.look);
+      }
       this.turn_rate += (want - this.turn_rate) * ease(dt, 0.12);
       if (Math.abs(this.turn_rate) < 0.05 && Math.abs(want) < 0.05) this.turn_rate = 0;
     }
@@ -1540,7 +1553,7 @@ const DEFAULTS = {
   fillbody: 1, shifttol: 1, healtime: 20, velwindow: 0.2, motionsmooth: 0.12, crouchsmooth: 0.2, headband: 0.1667,
   growmin: 0.03, growmax: 0.32, sizemin: 0.15, sizemax: 0.82, sizecurve: 0.6, thickmin: 0.0018, thickmax: 0.011,
   spawndelay: 0.35, eraseradius: 0.12, erasespeed: 0.5, falloff: 1.5, spawnspacing: 0.12, growradius: 0.25, cultivateradius: 0.6,
-  worldwidth: 5, edgezone: 0.15, scrollspeed: 0.35, absencetimeout: 30, armsteer: 1, armhold: 0.3, armdepthhold: 0, lookangle: 60, looktime: 0.6, turnwalk: 0.12, turnspeed: 60, turnlimit: 90,
+  worldwidth: 5, edgezone: 0.15, scrollspeed: 0.35, absencetimeout: 30, armsteer: 1, armlatch: 1, armturnrate: 40, armhold: 0.3, armdepthhold: 0, lookangle: 60, looktime: 0.6, turnwalk: 0.12, turnspeed: 60, turnlimit: 90,
   ghostratio: 0.4, ghostwait: 2,
   // depth: estimation (head width at the near / far calibration, as a fraction of the frame width), world, projection
   depthon: 1, depthdir: 1, depthnear: 0.22, depthfar: 0.09, depthruler: 'head', depthauto: 1, depthautowin: 60, depthadapt: 1, depthadaptmin: 20, depthminspan: 1.35, depthsmooth: 0.35, depthrate: 0.8, depthview: 1.2, depthmovesens: 1,

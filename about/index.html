@@ -163,6 +163,7 @@ figure.inline{margin:6px 0 26px;max-width:520px}
     <p>In its complete final installation form, Branches is projected in front of the visitor. The computer containing the camera and microphone is set up behind the visitor so as to not distract from the process while capturing movement and sound. No instructions are displayed beyond stepping out of view while the camera calibrates to the empty room. All other aspects are meant to be discovered by playing: you (hopefully) find out that a hum plants something, that a high note grows a different tree than a low one, and that walking in silence causes the trees to retreat.</p>
     <p>Every tree is drawn by the same recursive branching rule. Nothing is a stored image; the rule’s inputs come from you, the moment the tree is planted.</p>
     <p>The browser version adds depth as an option (the Depth button beside Silhouette, or Z). With it on, walking toward or away from the camera carries you into the forest: a tree is planted at the depth where you stand and keeps that place, nearer trees grow larger and slide past faster than distant ones, and walking deeper takes you past what you grew into the rows behind it. In the mouse version, moving the mouse up and down does the same.</p>
+    <p>With depth on, you can also look around. Raising your left arm turns the view to the left, the way you would turn your head; you stay where you are in the forest, only where you are looking changes. Lower your arm and the view stays turned, so you can walk off in that direction. The right arm turns back the other way, and raising both arms faces you straight ahead again.</p>
   </div>
   <table class="maps">
     <tr><th>you</th><th>the forest</th><th></th></tr>
@@ -172,6 +173,7 @@ figure.inline{margin:6px 0 26px;max-width:520px}
     <tr><td>crouching</td><td>trunk thickness, measured against your own standing height</td><td><video src="vid/crouch.mp4" poster="vid/crouch.jpg" muted loop playsinline preload="none"></video><span>4×</span></td></tr>
     <tr><td>moving while singing</td><td>growth speed: walking faster grows trees faster</td><td><video src="vid/move.mp4" poster="vid/move.jpg" muted loop playsinline preload="none"></video><span>3×</span></td></tr>
     <tr><td>walking toward or away from the camera</td><td>depth: you travel into the forest; near trees loom and pass, distant ones come forward</td><td><video src="vid/depth.mp4" poster="vid/depth.jpg" muted loop playsinline preload="none"></video><span>1×</span></td></tr>
+    <tr><td>raising one arm (with depth)</td><td>looking around: the view turns left or right like turning your head, and stays turned when the arm comes down; both arms up faces ahead again</td><td></td></tr>
     <tr><td>moving in silence</td><td>erasure: branches near you, at your depth, retract</td><td><video src="vid/erase.mp4" poster="vid/erase.jpg" muted loop playsinline preload="none"></video><span>1×</span></td></tr>
     <tr><td>standing at the edge</td><td>the world scrolls</td><td><video src="vid/edge.mp4" poster="vid/edge.jpg" muted loop playsinline preload="none"></video><span>1×</span></td></tr>
     <tr><td>leaving for 30 s</td><td>the forest resets for the next visitor</td><td><video src="vid/leave.mp4" poster="vid/leave.jpg" muted loop playsinline preload="none"></video><span>8×</span></td></tr>
@@ -404,6 +406,7 @@ figure.inline{margin:6px 0 26px;max-width:520px}
     <div class="when"><b>V</b>branches on the web</div>
     <div>
       <div class="prose"><p>To let anyone try it, the whole system was ported line by line from Python to JavaScript and runs in the browser with WebGL. Replaying the recorded session through both versions gives identical results. A mouse mode lets people without a camera play with a synthetic voice and body.</p>
+      <p>Depth and looking around were tuned the same way as everything else: by recording myself and replaying it. I walked toward and away from the camera, crouched, sang from the back of the room, and raised each arm, in two different rooms, then ran each recording back through the code until it read what I was actually doing. The first version of depth assumed every room was the one it was calibrated in; the second one learns the room as you move through it.</p>
       <a class="btn" href="../">open branches</a></div>
     </div>
   </div>
@@ -452,11 +455,15 @@ foreground  ⇔  S > sens + m + k·s</span></div>
       <span class="eq">r = (top − foot) / w_head
 crouch = clamp((1 − r / r_standing − dead) / sens)</span>
       <p>On the recording: standing 5.19 ± 0.18 at every distance, crouching 3.50.</p></div>
-    <div class="algo"><h4>depth <span>head width</span></h4>
-      <p>Under perspective an object of width W at distance Z appears w = fW / Z wide, so 1 / w grows in proportion to distance. The head is the ruler: crouching lowers it without shrinking it, raised arms are separate runs beside it. Its width is the mean of the widest half of the rows above the shoulders; when the head is cut off by the frame, body width divided by the learned body-to-head ratio stands in.</p>
+    <div class="algo"><h4>depth <span>body size</span></h4>
+      <p>Under perspective an object of size W at distance Z appears w = fW / Z large, so 1 / w grows in proportion to distance. The ruler is the square root of the silhouette's area, which is much steadier at 128 × 72 than the width of a head a few pixels across. Frames where the body touches the edge of the image are skipped.</p>
       <span class="eq">z = (1/w − 1/w_near) / (1/w_far − 1/w_near)
 z ← z + clamp((median₉(z) − z)(1 − e^(−Δt/τ)), ±0.8 Δt)</span>
-      <p>Near and far are calibrated by standing at each end of the space. On the recorded room session, head width changed by 6 % and 1 % during the two crouches, against a factor of about 2.5 between the nearest and farthest positions.</p></div>
+      <p>Near and far can be calibrated by standing at each end of the space (K), but the piece does not depend on it. It keeps the last 60 s of readings; once they cover a real walk (at least 20 s, and the nearest size 1.35× the farthest), the 97th and 3rd percentiles become near and far. A calibration made in a big room no longer squeezes a small one.</p></div>
+    <div class="algo"><h4>looking around <span>arms</span></h4>
+      <p>The head is found at the top of the silhouette and its width sets the scale. Anything that leaves the body to one side of the head, above the shoulders, is an arm; its height and reach give a value from 0 (down) to 1 (fully raised). An arm held up turns the view at up to 40° a second, to at most 90° either way; lowering it stops the turn where it is. The view turns around your own feet, so turning never moves you.</p>
+      <span class="eq">dθ/dt = 40°/s · (s(a_right) − s(a_left)),  s = smoothstep(0.3, 0.8)</span>
+      <p>Arms swing when you walk, so while you are moving the view is held. If the head is cut off by the top of the frame, or the silhouette is not shaped like a person (a chair that was moved), arms are ignored.</p></div>
     <div class="algo"><h4>perspective <span>2.5D</span></h4>
       <p>Each tree is a flat drawing standing in its own depth plane, facing you. The camera stands one unit in front of your plane and follows you into the forest. A tree at depth z is drawn at scale s; nearer trees slide past faster (parallax), the ground rises toward a horizon, distant wood is finer and dimmer.</p>
       <span class="eq">d = 1 + (z − z_you)·persp,   s = 1 / d
@@ -495,9 +502,9 @@ p_child = max(p_child, 0.85 · p_parent)</span>
     <div class="stat"><b>1.000</b><span>correlation between the Python and JavaScript versions on the 6,600-frame recording</span></div>
     <div class="stat"><b>60 fps</b><span>with 14 trees and 8,000 branches; ~2 ms per frame in the browser</span></div>
   </div>
-  <div class="prose"><p>Depth has its own synthetic suite (14 checks): with depth switched off and the original microphone rule, the browser version reproduces the earlier forest exactly, frame for frame; the depth estimate follows distance to within 0.001 of the range; crouching never moves depth and walking away never reads as a crouch; trees keep their position and depth through scrolling and perspective changes; a silent walker erases only trees at their own depth; roots join only genuine neighbours; a crowded deep forest (80 000 segments) still draws at the display rate; and only a voice grows trees: rustling, clicks and the hum of a fan or fridge, even from the moment the page opens, grow nothing.</p></div>
+  <div class="prose"><p>Depth has its own synthetic suite (15 checks): with depth switched off and the original microphone rule, the browser version reproduces the earlier forest exactly, frame for frame; the depth estimate follows distance to within 0.001 of the range; crouching never moves depth and walking away never reads as a crouch; trees keep their position and depth through scrolling and perspective changes; a silent walker erases only trees at their own depth; roots join only genuine neighbours; raising an arm turns the view without moving you, and lowering it leaves the view where it was; a crowded deep forest (80 000 segments) still draws at the display rate; and only a voice grows trees: rustling, clicks and the hum of a fan or fridge, even from the moment the page opens, grow nothing.</p></div>
   <h3>Limitations</h3>
-  <div class="prose"><p>Two people in view are treated as one (the larger silhouette wins, and any voice counts). The background model assumes a fixed camera and steady light, so it re-calibrates if either changes. A sudden constant noise, like a fan switching on, briefly reads as a voice until the gate adapts. Depth is read from the width of the head, so turning the head sideways or very full hair shifts it slightly (smoothing absorbs a glance, not a long turn), and it needs near and far to be calibrated for each room. Depth exists in the browser version; the TouchDesigner installation is flat.</p></div>
+  <div class="prose"><p>Two people in view are treated as one (the larger silhouette wins, and any voice counts). The background model assumes a fixed camera and steady light, so it re-calibrates if either changes. A sudden constant noise, like a fan switching on, briefly reads as a voice until the gate adapts. Depth is read from the size of your outline, so anything that changes the outline (a crouch, a big coat, a bag) shifts it a little, and it takes about 20 s of walking around before it fits a new room. Looking around needs your head and arms in view, so standing too close to the camera pauses it. Depth exists in the browser version; the TouchDesigner installation is flat.</p></div>
 </div></section>
 
 <footer><div class="wrap">

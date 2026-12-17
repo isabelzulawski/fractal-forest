@@ -298,7 +298,7 @@ let planted;
     res.map(r => `hum ${r.hum}: quiet 20 s -> ${r.quiet} trees (sound heard ${(100 * r.act).toFixed(0)} %, floor ${r.floor.toFixed(0)} dB), then singing -> ${r.sung}`).join('; '));
 }
 
-// ---------------------------------------------------------------- 15 raising an arm looks left / right without moving; lowering it looks ahead again
+// ---------------------------------------------------------------- 15 raising an arm turns the view without moving; lowering it keeps the view where it was turned
 {
   const res = [];
   for (const [arm, name] of [[0, 'none'], [1.5, 'right'], [-1.5, 'left']]) {
@@ -306,14 +306,14 @@ let planted;
     run(F, P, 1.5, {testarm: 0});
     const ft = () => { const A = FF.A, u = (F.vision.foot_x - 0.5) * A; return [F.vx + A / 2 + u * Math.cos(F.yaw), F.pz - u * Math.sin(F.yaw)]; };
     const w0 = ft();
-    run(F, P, 2, {testarm: arm});
+    run(F, P, 1.5, {testarm: arm});
     const yaw = F.yaw * 180 / Math.PI, w1 = ft(), moved = Math.hypot(w1[0] - w0[0], w1[1] - w0[1]);
     run(F, P, 3, {testarm: 0});
     res.push([name, yaw, moved, F.yaw * 180 / Math.PI]);
   }
   const [none, right, left] = res;
-  check('15 raising an arm looks left / right without moving', Math.abs(none[1]) < 0.5 && right[1] > 40 && left[1] < -40 && res.every(r => r[2] < 0.02 && Math.abs(r[3]) < 2),
-    res.map(([n, y, m, back]) => `${n} arm: looking ${y.toFixed(0)} deg, feet moved ${m.toFixed(3)}, after lowering ${back.toFixed(1)} deg`).join('; '));
+  check('15 raising an arm turns the view without moving; lowering it keeps it turned', Math.abs(none[1]) < 0.5 && right[1] > 25 && left[1] < -25 && res.every(r => r[2] < 0.02 && Math.abs(r[3] - r[1]) < 8),
+    res.map(([n, y, m, after]) => `${n} arm: looking ${y.toFixed(0)} deg, feet moved ${m.toFixed(3)}, 3 s after lowering ${after.toFixed(1)} deg`).join('; '));
 }
 
 console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
