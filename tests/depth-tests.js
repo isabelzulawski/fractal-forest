@@ -32,7 +32,7 @@ try {
     [3, {testx: 0.8, testfreq: 330}], [2, {testvoice: 0, testmotion: 0}], [4, {testx: 0.3, testmotion: 1.2}],
     [3, {testx: 0.97}], [2, {testx: 0.5, testheight: 0.55, testvoice: 1, testlevel: 0.9}]];
   const play = (lib, depthon) => {
-    const P = Object.assign({}, lib.DEFAULTS, {testmode: 1, testvoice: 0, testpresent: 1, testx: 0.5, depthon, needvoice: 0, floorwin: 0});   // the original mic: any sound, floor learned only in silence
+    const P = Object.assign({}, lib.DEFAULTS, {testmode: 1, testvoice: 0, testpresent: 1, testx: 0.5, depthon, needvoice: 0, floorwin: 0, gatemargin: 9});   // the original mic: any sound 9 dB over a floor learned only in silence
     const F = new lib.Forest(48000); F.reset_all(P);
     P.testdepth = 0; F.test_z = 0;                       // the original synthetic visitor stood at the near end
     const frames = [];
@@ -296,6 +296,24 @@ let planted;
   }
   check('14 a humming room from the start grows nothing, singing over it does', res.every(r => r.quiet === 0 && r.sung >= 1),
     res.map(r => `hum ${r.hum}: quiet 20 s -> ${r.quiet} trees (sound heard ${(100 * r.act).toFixed(0)} %, floor ${r.floor.toFixed(0)} dB), then singing -> ${r.sung}`).join('; '));
+}
+
+// ---------------------------------------------------------------- 15 raising an arm looks left / right without moving; lowering it looks ahead again
+{
+  const res = [];
+  for (const [arm, name] of [[0, 'none'], [1.5, 'right'], [-1.5, 'left']]) {
+    const [F, P] = make({testmotion: 0, depthon: 1});
+    run(F, P, 1.5, {testarm: 0});
+    const ft = () => { const A = FF.A, u = (F.vision.foot_x - 0.5) * A; return [F.vx + A / 2 + u * Math.cos(F.yaw), F.pz - u * Math.sin(F.yaw)]; };
+    const w0 = ft();
+    run(F, P, 2, {testarm: arm});
+    const yaw = F.yaw * 180 / Math.PI, w1 = ft(), moved = Math.hypot(w1[0] - w0[0], w1[1] - w0[1]);
+    run(F, P, 3, {testarm: 0});
+    res.push([name, yaw, moved, F.yaw * 180 / Math.PI]);
+  }
+  const [none, right, left] = res;
+  check('15 raising an arm looks left / right without moving', Math.abs(none[1]) < 0.5 && right[1] > 40 && left[1] < -40 && res.every(r => r[2] < 0.02 && Math.abs(r[3]) < 2),
+    res.map(([n, y, m, back]) => `${n} arm: looking ${y.toFixed(0)} deg, feet moved ${m.toFixed(3)}, after lowering ${back.toFixed(1)} deg`).join('; '));
 }
 
 console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);

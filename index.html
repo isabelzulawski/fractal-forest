@@ -473,18 +473,20 @@ function recalibrate() {
 }
 let calHold = false, calWasOn = false;
 
-// depth calibration for the live camera: apparent head width at the near and far ends of the space, and which way
+// depth calibration for the live camera: apparent body size (sqrt of silhouette area) at the near and far ends of the space, and which way
 // is "deeper". Kept in this browser (localStorage) so it survives a reload.
-const DKEY = 'branches.depth.v1';
+// v2: the live ruler is body size (sqrt of the silhouette's area), so v1 head-width calibrations no longer apply.
+// The uncalibrated defaults are deliberately close together: the range only ever widens to what is seen.
+const DKEY = 'branches.depth.v2', LIVE_NEAR = 0.45, LIVE_FAR = 0.32;
 // Two setups. laptop: camera at the screen, facing you; walking toward the screen = toward the camera.
 // projection: camera behind you, facing the projection; walking toward the projection = away from the camera.
 // Either way, walking toward the image carries you deeper into the forest.
 let setup = 'laptop';
 function liveDepth() {
-  const d = {depthnear: DEFAULTS.depthnear, depthfar: DEFAULTS.depthfar, setup: 'laptop'};
+  const d = {depthnear: LIVE_NEAR, depthfar: LIVE_FAR, setup: 'laptop'};
   try { Object.assign(d, JSON.parse(localStorage.getItem(DKEY) || '{}')); } catch (e) {}
   setup = d.setup === 'projection' ? 'projection' : 'laptop';
-  return {depthnear: d.depthnear, depthfar: d.depthfar, depthdir: setup === 'laptop' ? 1 : 0};
+  return {depthnear: d.depthnear, depthfar: d.depthfar, depthdir: setup === 'laptop' ? 1 : 0, depthruler: 'size'};
 }
 function saveDepth() {
   if (mode !== 'live') return;
@@ -512,7 +514,7 @@ async function measureEnd(which, run, secs) {
     if (run !== calRun) return null;
     say(`Stand still — measuring ${which}…`);
     const v = forest.vision;
-    if (v.present && v.dm > 0) got.push(v.dm);
+    if (v.present && v.dsrc !== 'hold' && v.headm > 0) got.push(v.headm);   // fresh readings only, never a held one
     await wait(100);
   }
   if (got.length < 8) { say(`Couldn’t see you at the ${which} end — calibration stopped`, 4000); return null; }
@@ -548,7 +550,7 @@ function startDemo() {
   forest.reset_all(P);
   P.testmode = 1; P.testpresent = 1; P.testvoice = 0;
   // the synthetic visitor's head is 0.07 of the frame wide at the near end and 0.07 / 2.2 at the far end (2.2 x as far)
-  P.depthnear = 0.07; P.depthfar = 0.07 / 2.2;
+  P.depthnear = 0.07; P.depthfar = 0.07 / 2.2; P.depthruler = 'head';
   P.presencemin = 0.004;          // a crouching synthetic visitor at the far end covers only ~0.9 % of the frame
   mode = 'demo';
   setupKeys();
@@ -642,7 +644,7 @@ function buildHud() {
   $('hud').innerHTML =
     (mode === 'live' ? sl('ms', 'Mic sensitivity', 0.25, 4, 0.05, 'micsensitivity') +
       `<label>Body detection <input id="ds" type="range" min="0.02" max="0.2" step="0.005" value="${0.22 - P.detectsens}"></label>` +
-      ck('nv', 'Grow only for a voice (not noise)', 'needvoice') : '') +
+      ck('nv', 'Grow only for a voice (not noise)', 'needvoice') + ck('as', 'Look left / right by raising an arm (with Depth)', 'armsteer') : '') +
     `<div class="hh">depth</div>` +
     ck('dz', 'Depth (Z)', 'depthon') + ck('dp', 'Parallax (P)', 'parallaxon') +
     (mode === 'live'
@@ -651,7 +653,7 @@ function buildHud() {
       : '') +
     (mode === 'live' ? `<div class="hbtn"><button id="ck" class="px ghost">Calibrate depth (K)</button></div>` +
       `<div class="hbtn"><button id="cn" class="px ghost">Near only (N)</button><button id="cf" class="px ghost">Far only (M)</button></div>` +
-      `<div class="note">near ${P.depthnear.toFixed(3)} · far ${P.depthfar.toFixed(3)} (head width / frame)</div>` : '') +
+      `<div class="note">near ${P.depthnear.toFixed(3)} · far ${P.depthfar.toFixed(3)} (body size)</div>` : '') +
     sl('dv', 'Depth view easing (s)', 0, 4, 0.1, 'depthview') +
     sl('sm', 'Depth smoothing', 0, 1.5, 0.05, 'depthsmooth') +
     sl('pe', 'Perspective', 0, 1.5, 0.05, 'persp') +
@@ -662,6 +664,7 @@ function buildHud() {
   if ($('ds')) $('ds').oninput = e => { P.detectsens = 0.22 - +e.target.value; };
   $('dz').onchange = e => { setDepthOn(e.target.checked); };
   if ($('nv')) $('nv').onchange = e => { P.needvoice = e.target.checked ? 1 : 0; };
+  if ($('as')) $('as').onchange = e => { P.armsteer = e.target.checked ? 1 : 0; };
   $('dp').onchange = e => { P.parallaxon = e.target.checked ? 1 : 0; };
   if ($('su')) { $('su').onclick = () => setSetup('laptop'); $('sp').onclick = () => setSetup('projection'); }
   if ($('cn')) { $('ck').onclick = () => calDepth('both'); $('cn').onclick = () => calDepth('near'); $('cf').onclick = () => calDepth('far'); twigAll($('hud')); }
